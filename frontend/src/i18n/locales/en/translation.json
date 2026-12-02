@@ -1800,8 +1800,12 @@
             "help": "One is a sadhana with instructions and the other is without."
           },
           "ritual_shared_words": {
-            "label": "Different (ritual sharing words)",
+            "label": "Different (different rituals with sharing words)",
             "help": "The texts are different, but a few words are the same because torma offerings to local deities are worded alike."
+          },
+          "same_template": {
+            "label": "Different (same template, different deity / topic)",
+            "help": "The texts follow the same template and are very similar, but the deity or the type of offering is different. Also for the Sun / Moon Sutras."
           }
         },
         "placeholderRequired": "Choose the reason"

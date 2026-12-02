@@ -21,7 +21,7 @@ export const NOTE_KINDS = {
     'ocr',
     'title',
   ],
-  different: ['totally_different', 'commentary', 'sadhana_instructions', 'ritual_shared_words'],
+  different: ['totally_different', 'commentary', 'sadhana_instructions', 'ritual_shared_words', 'same_template'],
 } as const;
 export type NoteKind = (typeof NOTE_KINDS)[keyof typeof NOTE_KINDS][number];
 
