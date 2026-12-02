@@ -1853,6 +1853,7 @@
         "same": "Marked “Different because…”, but your answer is Same. Remove it if it no longer applies.",
         "different": "Marked “Same, but…”, but your answer is Different. Remove it if it no longer applies."
       },
+      "sameBlocked": "You can't answer Same while a note says why the texts are different. Remove that note, or cancel and answer Different.",
       "reasonNeeded": "A “Different” answer needs a reason. Add a note with a “Different because…” type and a sentence."
     }
   },

@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import type { WitnessCard } from '../api/review';
-import { KEEPS_ESCAPE, type NoteEdit, type PairNote } from '../notes';
+import { goesAgainst, KEEPS_ESCAPE, type NoteEdit, type PairNote } from '../notes';
 import { formatNumber } from '../utils';
 import AnswerNotes, { NotesToSave } from './AnswerNotes';
 import { SourceBadge } from './SourceBadge';
@@ -63,6 +63,11 @@ export default function PreferredCopyDialog({
     if (open) setRemoved([]);
   }, [open]);
   const remove = canRemoveNotes ? (id: string) => setRemoved((r) => [...r, id]) : undefined;
+  const kept = pairNotes.filter((n) => !removed.includes(n.id));
+  // A note saying why the texts are different cannot go with "Same": it must be removed
+  // first, or the answer changed. Only where it can be removed (not in an admin's
+  // correction, where the warning on the note is all there is).
+  const contradicted = canRemoveNotes && kept.some((n) => goesAgainst(n, 'same'));
   // While a note is being written, a copy cannot be picked: it would save the answer
   // without it.
   const [writing, setWriting] = useState(false);
@@ -78,7 +83,7 @@ export default function PreferredCopyDialog({
   };
 
   const pick = async (mwId: PreferredChoice) => {
-    if (busy || writing) return;
+    if (busy || writing || contradicted) return;
     setBusy(true);
     try {
       await onPick(mwId, notes, removed);
@@ -105,7 +110,7 @@ export default function PreferredCopyDialog({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, a.mw_id, b.mw_id, busy, writing, notes, removed]);
+  }, [open, a.mw_id, b.mw_id, busy, writing, notes, removed, contradicted]);
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
@@ -115,18 +120,23 @@ export default function PreferredCopyDialog({
           <DialogDescription>{t('dedup.preferred.description')}</DialogDescription>
         </DialogHeader>
 
-        <NotesToSave notes={pairNotes.filter((n) => !removed.includes(n.id))} verdict="same" onRemove={remove} />
+        <NotesToSave notes={kept} verdict="same" onRemove={remove} />
+        {contradicted && (
+          <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm font-medium text-red-800">
+            {t('dedup.answerNotes.sameBlocked')}
+          </p>
+        )}
         {makeNote && <AnswerNotes notes={notes} group="same" onChange={setNotes} makeNote={makeNote} onWriting={setWriting} />}
         {writing && <p className="text-xs text-amber-700">{t('dedup.answerNotes.finishFirst')}</p>}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <CopyOption tag="A" card={a} selected={current === a.mw_id} disabled={busy || writing} onClick={() => pick(a.mw_id)} />
-          <CopyOption tag="B" card={b} selected={current === b.mw_id} disabled={busy || writing} onClick={() => pick(b.mw_id)} />
+          <CopyOption tag="A" card={a} selected={current === a.mw_id} disabled={busy || writing || contradicted} onClick={() => pick(a.mw_id)} />
+          <CopyOption tag="B" card={b} selected={current === b.mw_id} disabled={busy || writing || contradicted} onClick={() => pick(b.mw_id)} />
         </div>
 
         <button
           onClick={() => pick(null)}
-          disabled={busy || writing}
+          disabled={busy || writing || contradicted}
           className={`flex w-full cursor-pointer items-center justify-between rounded-lg border px-4 py-3 text-left text-sm transition-colors disabled:cursor-wait disabled:opacity-60 ${
             current === null ? 'border-gray-800 bg-gray-50' : 'border-gray-200 hover:border-gray-400 hover:bg-gray-50'
           }`}
