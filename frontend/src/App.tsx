@@ -66,6 +66,7 @@ const OutlinerAdminReviewerStatsLazy = lazy(() => import('@/features/outliner').
 const OutlinerAdminBDRCWorksLazy = lazy(() => import('@/features/outliner').then((m) => ({ default: m.AdminBDRCWorks })));
 const OutlinerAdminBDRCPersonsLazy = lazy(() => import('@/features/outliner').then((m) => ({ default: m.AdminBDRCPersons })));
 const OutlinerAdminStatisticsLazy = lazy(() => import('@/features/outliner').then((m) => ({ default: m.AdminStatistics })));
+const OutlinerAdminTimeLazy = lazy(() => import('@/features/outliner').then((m) => ({ default: m.AdminTime })));
 
 
 
@@ -356,6 +357,13 @@ function App() {
             <ProtectedRoute>
               <OutlinerAdminLayout>
                 <OutlinerAdminStatisticsLazy />
+              </OutlinerAdminLayout>
+            </ProtectedRoute>
+          } />
+          <Route path="/outliner-admin/time" element={
+            <ProtectedRoute>
+              <OutlinerAdminLayout>
+                <OutlinerAdminTimeLazy />
               </OutlinerAdminLayout>
             </ProtectedRoute>
           } />

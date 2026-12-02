@@ -1293,11 +1293,23 @@ export const addOutlinerActiveTime = async (documentId: string, seconds: number,
   if (!response.ok) throw new Error(`Active time not saved (${response.status})`);
 };
 
-export interface ActiveTimePersonRow {
+/** Averages count finished, fully recorded documents only; null when there are none yet. */
+export interface ActiveTimeAverage {
+  /** Documents whose part was finished in the range (submitted / approved). */
+  finished: number;
+  /** Finished documents that were fully recorded: what the averages are based on. */
+  averaged: number;
+  avg_seconds: number | null;
+  avg_segment_seconds: number | null;
+}
+
+export interface ActiveTimePersonRow extends ActiveTimeAverage {
   user_id: string;
   name: string;
   role: ActiveTimeRole;
+  /** Documents worked on in the range. */
   documents: number;
+  /** Time worked in the range. */
   seconds: number;
 }
 
@@ -1305,16 +1317,32 @@ export interface ActiveTimeDocumentRow {
   document_id: string;
   filename: string | null;
   status: string | null;
+  segments: number;
   annotator: string | null;
   reviewer: string | null;
+  /** Each side's full time on the document (all days). */
   annotation_seconds: number;
   review_seconds: number;
+  annotation_finished: boolean;
+  review_finished: boolean;
+  /** Partly done before time recording began: left out of averages. */
+  annotation_partly_recorded: boolean;
+  review_partly_recorded: boolean;
   last_worked_at: string | null;
 }
 
 export interface ActiveTimeStats {
+  /** First day any time was recorded. */
+  recording_since: string | null;
+  summary: {
+    seconds: number;
+    documents: number;
+    annotation: ActiveTimeAverage;
+    review: ActiveTimeAverage;
+  };
   people: ActiveTimePersonRow[];
   documents: ActiveTimeDocumentRow[];
+  documents_total: number;
 }
 
 export const getActiveTimeStats = async (

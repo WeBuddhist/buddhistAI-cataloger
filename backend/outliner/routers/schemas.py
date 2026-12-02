@@ -933,7 +933,9 @@ class ActiveTimeIn(BaseModel):
 class ActiveTimeAverage(BaseModel):
     # Documents whose part this person finished in the range.
     finished: int = 0
-    # Over finished documents that were fully recorded; None when there are none yet.
+    # Finished documents that were fully recorded: what the averages are based on.
+    averaged: int = 0
+    # Over those documents; None when there are none yet.
     avg_seconds: Optional[float] = None
     avg_segment_seconds: Optional[float] = None
 

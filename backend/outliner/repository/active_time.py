@@ -85,6 +85,8 @@ def _average(items: List[Dict[str, Any]]) -> Dict[str, Any]:
     segments = sum(x["segments"] for x in fair)
     return {
         "finished": sum(1 for x in items if x["finished"]),
+        # How many documents the averages are based on.
+        "averaged": len(fair),
         "avg_seconds": seconds / len(fair) if fair else None,
         "avg_segment_seconds": seconds / segments if segments else None,
     }
