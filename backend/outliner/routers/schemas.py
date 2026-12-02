@@ -1,6 +1,6 @@
 """Pydantic models for legacy ``/outliner/*`` routes."""
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
@@ -930,10 +930,19 @@ class ActiveTimeIn(BaseModel):
     seconds: int = Field(ge=1, le=3600)
 
 
-class ActiveTimePersonRow(BaseModel):
+class ActiveTimeAverage(BaseModel):
+    # Documents whose part this person finished in the range.
+    finished: int = 0
+    # Over finished documents that were fully recorded; None when there are none yet.
+    avg_seconds: Optional[float] = None
+    avg_segment_seconds: Optional[float] = None
+
+
+class ActiveTimePersonRow(ActiveTimeAverage):
     user_id: str
     name: str
     role: Literal["annotator", "reviewer"]
+    # Documents worked on in the range, and time worked in the range.
     documents: int
     seconds: int
 
@@ -942,13 +951,30 @@ class ActiveTimeDocumentRow(BaseModel):
     document_id: str
     filename: Optional[str] = None
     status: Optional[str] = None
+    segments: int = 0
     annotator: Optional[str] = None
     reviewer: Optional[str] = None
+    # Each side's full time on the document (all days).
     annotation_seconds: int = 0
     review_seconds: int = 0
+    annotation_finished: bool = False
+    review_finished: bool = False
+    # Partly done before time recording began: left out of averages.
+    annotation_partly_recorded: bool = False
+    review_partly_recorded: bool = False
     last_worked_at: Optional[datetime] = None
 
 
+class ActiveTimeSummary(BaseModel):
+    seconds: int = 0
+    documents: int = 0
+    annotation: ActiveTimeAverage = Field(default_factory=ActiveTimeAverage)
+    review: ActiveTimeAverage = Field(default_factory=ActiveTimeAverage)
+
+
 class ActiveTimeStatsResponse(BaseModel):
+    recording_since: Optional[date] = None
+    summary: ActiveTimeSummary = Field(default_factory=ActiveTimeSummary)
     people: List[ActiveTimePersonRow] = Field(default_factory=list)
     documents: List[ActiveTimeDocumentRow] = Field(default_factory=list)
+    documents_total: int = 0

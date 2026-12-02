@@ -12,9 +12,7 @@ from outliner.repository.document import fetch_document_by_id
 from user.models.user import User
 
 from .schemas import (
-    ActiveTimeDocumentRow,
     ActiveTimeIn,
-    ActiveTimePersonRow,
     ActiveTimeStatsResponse,
     ActiveTimeTurnResponse,
 )
@@ -64,11 +62,9 @@ def active_time_stats(
     end_date: Optional[datetime] = Query(None, description="End of date range (ISO format)"),
     db: Session = Depends(get_db),
 ):
-    """Time per task for the Statistics page: per person (annotation and review apart) and
-    per document. Time is kept per day, so the range counts only days inside it."""
+    """Time per task: a summary, per person (outlining and reviewing apart) and per
+    document. Averages count finished, fully recorded documents only (see
+    ``repo.time_stats``)."""
     start = start_date.date() if start_date else None
     end = end_date.date() if end_date else None
-    return ActiveTimeStatsResponse(
-        people=[ActiveTimePersonRow(**r) for r in repo.per_person(db, start, end, user_id)],
-        documents=[ActiveTimeDocumentRow(**r) for r in repo.per_document(db, start, end, user_id)],
-    )
+    return ActiveTimeStatsResponse(**repo.time_stats(db, start, end, user_id))
