@@ -1771,6 +1771,10 @@
             "label": "Expanded / condensed",
             "help": "One is the expanded version of the text, the other the condensed one."
           },
+          "anonymous_clarification_notes": {
+            "label": "With / without anonymous clarification notes",
+            "help": "One text has clarifying yigchung notes by an unnamed contributor, the other does not. If the contributor is named, choose \"Different (commentary)\"."
+          },
           "page_order": {
             "label": "Page order",
             "help": "The text is the same and complete, but its pages are in a mixed-up order."
@@ -1789,11 +1793,15 @@
           },
           "commentary": {
             "label": "Different (commentary)",
-            "help": "One is a commentary on the other."
+            "help": "One is a commentary on the other, or one has clarifying yigchung notes by a named contributor and the other does not."
           },
           "sadhana_instructions": {
             "label": "Different (sadhana instructions)",
             "help": "One is a sadhana with instructions and the other is without."
+          },
+          "ritual_shared_words": {
+            "label": "Different (ritual sharing words)",
+            "help": "The texts are different, but a few words are the same because torma offerings to local deities are worded alike."
           }
         },
         "placeholderRequired": "Choose the reason"
