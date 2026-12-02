@@ -10,6 +10,7 @@ import DateRangeFilter from '@/components/admin/documents/DateRangeFilter';
 import { Button } from '@/components/ui/button';
 import { getDefaultDateRange } from '@/components/admin/documents/utils';
 import type { AnnotatorApprovedRow, ReviewerApprovedRow } from '@/api/outliner';
+import { ActiveTimeStats } from '@/components/admin/statistics/ActiveTimeStats';
 
 type AnnotatorSortField = 'name' | 'segments_approved' | 'edited_segments' | 'rejection_rate';
 type ReviewerSortField =
@@ -607,6 +608,12 @@ function OutlinerAdminStatistics() {
               onToggleSort={toggleReviewerSort}
             />
           )}
+
+          <ActiveTimeStats
+            userId={selectedUserId}
+            startDate={startDate ? new Date(startDate).toISOString() : undefined}
+            endDate={endDate ? `${endDate}T23:59:59` : undefined}
+          />
         </div>
       )}
     </div>

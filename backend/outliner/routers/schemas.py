@@ -918,3 +918,37 @@ class AssignVolumeRequest(BaseModel):
         None,
         description="Group to take work from; needed only when the user is in more than one group.",
     )
+
+
+class ActiveTimeTurnResponse(BaseModel):
+    # "annotator" / "reviewer" when the caller's time on this document counts now, else None.
+    role: Optional[Literal["annotator", "reviewer"]] = None
+
+
+class ActiveTimeIn(BaseModel):
+    # One visit's worth; capped so a stuck tab cannot add hours in one call.
+    seconds: int = Field(ge=1, le=3600)
+
+
+class ActiveTimePersonRow(BaseModel):
+    user_id: str
+    name: str
+    role: Literal["annotator", "reviewer"]
+    documents: int
+    seconds: int
+
+
+class ActiveTimeDocumentRow(BaseModel):
+    document_id: str
+    filename: Optional[str] = None
+    status: Optional[str] = None
+    annotator: Optional[str] = None
+    reviewer: Optional[str] = None
+    annotation_seconds: int = 0
+    review_seconds: int = 0
+    last_worked_at: Optional[datetime] = None
+
+
+class ActiveTimeStatsResponse(BaseModel):
+    people: List[ActiveTimePersonRow] = Field(default_factory=list)
+    documents: List[ActiveTimeDocumentRow] = Field(default_factory=list)

@@ -1272,6 +1272,64 @@ export const getStatistics = async (
   return handleApiResponse(response);
 };
 
+// ==================== Active time (time per task) ====================
+
+export type ActiveTimeRole = 'annotator' | 'reviewer';
+
+/** Whether my time on this document counts now, and as which role (null: it does not). */
+export const getActiveTimeTurn = async (documentId: string): Promise<{ role: ActiveTimeRole | null }> => {
+  const response = await outlinerFetch(`${OUTLINER_BASE_URL}/documents/${documentId}/active-time/turn`);
+  return handleApiResponse(response);
+};
+
+/** Adds one visit's active seconds. `keepalive` lets the request finish while the page closes. */
+export const addOutlinerActiveTime = async (documentId: string, seconds: number, keepalive = false) => {
+  const response = await outlinerFetch(`${OUTLINER_BASE_URL}/documents/${documentId}/active-time`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ seconds }),
+    keepalive,
+  });
+  if (!response.ok) throw new Error(`Active time not saved (${response.status})`);
+};
+
+export interface ActiveTimePersonRow {
+  user_id: string;
+  name: string;
+  role: ActiveTimeRole;
+  documents: number;
+  seconds: number;
+}
+
+export interface ActiveTimeDocumentRow {
+  document_id: string;
+  filename: string | null;
+  status: string | null;
+  annotator: string | null;
+  reviewer: string | null;
+  annotation_seconds: number;
+  review_seconds: number;
+  last_worked_at: string | null;
+}
+
+export interface ActiveTimeStats {
+  people: ActiveTimePersonRow[];
+  documents: ActiveTimeDocumentRow[];
+}
+
+export const getActiveTimeStats = async (
+  user_id?: string,
+  start_date?: string,
+  end_date?: string,
+): Promise<ActiveTimeStats> => {
+  const params = new URLSearchParams();
+  if (user_id) params.append('user_id', user_id);
+  if (start_date) params.append('start_date', start_date);
+  if (end_date) params.append('end_date', end_date);
+  const response = await outlinerFetch(`${OUTLINER_BASE_URL}/dashboard/active-time?${params.toString()}`);
+  return handleApiResponse(response);
+};
+
 // ==================== Work Groups ====================
 // A group links annotators and reviewers to one BDRC volume batch.
 
