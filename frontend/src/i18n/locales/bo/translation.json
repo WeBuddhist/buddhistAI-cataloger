@@ -1576,6 +1576,9 @@
           "expanded_condensed": {
             "label": "རྒྱས་བསྡུས་མི་འདྲ་བ།"
           },
+          "anonymous_clarification_notes": {
+            "label": "མཛད་པ་པོ་མི་གསལ་བའི་ཡིག་ཆུང་ཡོད་མེད།"
+          },
           "page_order": {
             "label": "ཤོག་གྲངས་ཀྱི་གོ་རིམ་འཁྲུགས་པ།"
           },
@@ -1593,6 +1596,9 @@
           },
           "sadhana_instructions": {
             "label": "མི་འདྲ་བ། (སྒྲུབ་ཐབས་ཀྱི་མན་ངག)"
+          },
+          "ritual_shared_words": {
+            "label": "མི་འདྲ་བ། (ཆོག་ཁ་བསྐུར་བྱས་པ།)"
           }
         }
       },

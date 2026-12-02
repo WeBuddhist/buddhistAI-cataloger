@@ -11,8 +11,17 @@ export type NoteTarget = 'a' | 'b' | 'both';
 /** What a note is about, from the annotation guidelines: how two copies of one text
  * differ, or why two texts are different works. Sent to BDRC as these ids. */
 export const NOTE_KINDS = {
-  same: ['content_missing', 'extra_content', 'outlining_issue', 'expanded_condensed', 'page_order', 'ocr', 'title'],
-  different: ['totally_different', 'commentary', 'sadhana_instructions'],
+  same: [
+    'content_missing',
+    'extra_content',
+    'outlining_issue',
+    'expanded_condensed',
+    'anonymous_clarification_notes',
+    'page_order',
+    'ocr',
+    'title',
+  ],
+  different: ['totally_different', 'commentary', 'sadhana_instructions', 'ritual_shared_words'],
 } as const;
 export type NoteKind = (typeof NOTE_KINDS)[keyof typeof NOTE_KINDS][number];
 
