@@ -1,86 +1,111 @@
-import { Info } from 'lucide-react';
-import type { ActiveTimeStats } from '@/api/outliner';
-import { formatDay, formatDuration, formatShortDuration } from './format';
+import type { ActiveTimeSide, ActiveTimeStats } from '@/api/outliner';
+import { formatDuration, formatShortDuration } from './format';
+import { InfoHint } from './InfoHint';
+import { SHORT_MAX_SEGMENTS, ShortLong } from './ShortLong';
 
-function Tile({
-  label,
-  value,
-  detail,
-}: Readonly<{ label: string; value: string; detail?: string }>) {
+type Row = {
+  label: string;
+  note: string;
+  hint?: string;
+  value: (side: ActiveTimeSide, role: 'outlining' | 'reviewing') => React.ReactNode;
+};
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+
+const PEOPLE_NOUN = { outlining: ['annotator', 'annotators'], reviewing: ['reviewer', 'reviewers'] } as const;
+
+const DOCUMENT_HINT =
+  `The average time for one finished document, split by size so long volumes do not mix with short ones: ` +
+  `short = up to ${SHORT_MAX_SEGMENTS} segments, long = more than ${SHORT_MAX_SEGMENTS}. ` +
+  'The number next to each time is how many documents it is based on: a figure from 1 or 2 documents is only a rough guide.'
+
+const SEGMENT_HINT =
+  'All the time spent on the finished documents, divided by all their segments. A 60-segment volume counts 60 ' +
+  'times as much as a 1-segment one, so long and short volumes are compared fairly. ' +
+  'Example: 2 documents, 10 segments in 30m and 50 segments in 150m: 180m / 60 segments = 3m per segment.'
+
+const ROWS: Row[] = [
+  {
+    label: 'Time spent',
+    note: 'all active time in this period',
+    value: (s) => formatDuration(s.seconds),
+  },
+  {
+    label: 'Documents finished',
+    note: 'with recorded time · outlining: submitted · reviewing: approved',
+    value: (s) => s.finished.toLocaleString(),
+  },
+  {
+    label: 'One document takes',
+    note: `average · short: up to ${SHORT_MAX_SEGMENTS} segments, long: more`,
+    hint: DOCUMENT_HINT,
+    value: (s) => <ShortLong short={s.short} long={s.long} size="lg" />,
+  },
+  {
+    label: 'Per segment',
+    note: 'time on finished documents ÷ their segments',
+    hint: SEGMENT_HINT,
+    value: (s) => formatShortDuration(s.avg_segment_seconds),
+  },
+  {
+    label: 'People',
+    note: 'who worked in this period',
+    value: (s, role) => {
+      if (!s.people) return '—';
+      const [one, many] = PEOPLE_NOUN[role];
+      return plural(s.people, one, many);
+    },
+  },
+];
+
+function ColumnHeader({ label, dot }: Readonly<{ label: string; dot: string }>) {
   return (
-    <div className="rounded-xl border border-stone-200/80 bg-white p-5 shadow-sm">
-      <p className="text-sm font-medium text-muted-foreground">{label}</p>
-      <p className="mt-2 text-3xl font-semibold tabular-nums tracking-tight text-foreground">{value}</p>
-      {detail && <p className="mt-1.5 text-xs text-muted-foreground">{detail}</p>}
-    </div>
+    <th className="px-5 py-3 text-right">
+      <span className="inline-flex items-center gap-2 text-sm font-semibold text-foreground">
+        <span className={`h-2.5 w-2.5 rounded-full ${dot}`} aria-hidden />
+        {label}
+      </span>
+    </th>
   );
 }
 
-function averageDetail(averaged: number, perSegment: number | null) {
-  if (!averaged) return 'No finished, fully recorded documents yet';
-  const docs = `Average of ${averaged} ${averaged === 1 ? 'document' : 'documents'}`;
-  return perSegment ? `${docs} · ${formatShortDuration(perSegment)} per segment` : docs;
-}
-
-/** The four headline numbers and how they are counted. */
+/** The headline figures as one small table: measures down the side, outlining and reviewing across. */
 export function TimeSummary({ data }: Readonly<{ data: ActiveTimeStats }>) {
-  const { summary } = data;
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Tile
-          label="Time worked"
-          value={formatDuration(summary.seconds)}
-          detail="Outlining and reviewing, in this period"
-        />
-        <Tile
-          label="Outlining one document"
-          value={formatDuration(summary.annotation.avg_seconds)}
-          detail={averageDetail(summary.annotation.averaged, summary.annotation.avg_segment_seconds)}
-        />
-        <Tile
-          label="Reviewing one document"
-          value={formatDuration(summary.review.avg_seconds)}
-          detail={averageDetail(summary.review.averaged, summary.review.avg_segment_seconds)}
-        />
-        <Tile
-          label="Documents worked on"
-          value={summary.documents.toLocaleString()}
-          detail={`${summary.annotation.finished} submitted · ${summary.review.finished} approved`}
-        />
-      </div>
+  const { annotation, review } = data.summary;
+  const based = `Based on ${annotation.averaged} outlined and ${review.averaged} reviewed documents; documents started before time recording began are left out.`;
 
-      <details className="group rounded-xl border border-stone-200/80 bg-white px-5 py-3 text-sm shadow-sm">
-        <summary className="flex cursor-pointer list-none items-center gap-2 font-medium text-foreground">
-          <Info className="h-4 w-4 text-muted-foreground" aria-hidden />
-          How is time counted?
-          <span className="ml-auto text-xs text-muted-foreground group-open:hidden">Show</span>
-          <span className="ml-auto hidden text-xs text-muted-foreground group-open:inline">Hide</span>
-        </summary>
-        <ul className="mt-3 list-disc space-y-1.5 pl-5 text-muted-foreground">
-          <li>
-            Only <strong className="text-foreground">active time</strong> counts: the document is open on screen and
-            the person moved the mouse, typed or scrolled in the last 5 minutes. Breaks and other tabs are not counted.
-          </li>
-          <li>
-            <strong className="text-foreground">Outlining</strong> counts while the annotator works on the document,
-            and again only if the reviewer sends segments back to fix.
-          </li>
-          <li>
-            <strong className="text-foreground">Reviewing</strong> counts while segments are waiting for the
-            reviewer&apos;s decision. Opening finished work just to look adds nothing.
-          </li>
-          <li>
-            The <strong className="text-foreground">averages</strong> use finished documents only (outlining:
-            submitted; reviewing: approved), each with its whole time. &ldquo;Per segment&rdquo; makes long and short
-            volumes comparable.
-          </li>
-          <li>
-            Time recording began{data.recording_since ? ` on ${formatDay(data.recording_since)}` : ' with this release'}.
-            Documents started before then are marked <em>Partly recorded</em> and left out of the averages.
-          </li>
-        </ul>
-      </details>
-    </div>
+  return (
+    <section className="rounded-2xl border border-border/70 bg-white shadow-sm">
+      <table className="w-full border-collapse text-sm">
+        <thead className="border-b border-stone-200 bg-stone-50/80 [&_th:first-child]:rounded-tl-2xl [&_th:last-child]:rounded-tr-2xl">
+          <tr>
+            <th className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Summary for this period
+            </th>
+            <ColumnHeader label="Outlining" dot="bg-blue-500" />
+            <ColumnHeader label="Reviewing" dot="bg-amber-500" />
+          </tr>
+        </thead>
+        <tbody>
+          {ROWS.map((row) => (
+            <tr key={row.label} className="border-b border-stone-100 last:border-0">
+              <td className="px-5 py-3.5">
+                <p className="flex items-center gap-1.5 font-medium text-foreground">
+                  {row.label}
+                  {row.hint && <InfoHint text={`${row.hint} ${based}`} align="left" />}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">{row.note}</p>
+              </td>
+              <td className="px-5 py-3.5 text-right text-lg font-semibold tabular-nums text-foreground">
+                {row.value(annotation, 'outlining')}
+              </td>
+              <td className="px-5 py-3.5 text-right text-lg font-semibold tabular-nums text-foreground">
+                {row.value(review, 'reviewing')}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
   );
 }

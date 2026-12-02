@@ -1293,6 +1293,11 @@ export const addOutlinerActiveTime = async (documentId: string, seconds: number,
   if (!response.ok) throw new Error(`Active time not saved (${response.status})`);
 };
 
+export interface ActiveTimeBucket {
+  documents: number;
+  avg_seconds: number | null;
+}
+
 /** Averages count finished, fully recorded documents only; null when there are none yet. */
 export interface ActiveTimeAverage {
   /** Documents whose part was finished in the range (submitted / approved). */
@@ -1300,6 +1305,9 @@ export interface ActiveTimeAverage {
   /** Finished documents that were fully recorded: what the averages are based on. */
   averaged: number;
   avg_seconds: number | null;
+  /** Per short (up to 10 segments) and per long document. */
+  short: ActiveTimeBucket;
+  long: ActiveTimeBucket;
   avg_segment_seconds: number | null;
 }
 
@@ -1331,14 +1339,20 @@ export interface ActiveTimeDocumentRow {
   last_worked_at: string | null;
 }
 
+/** One kind of work in the headline: time in the range and how many people did it. */
+export interface ActiveTimeSide extends ActiveTimeAverage {
+  seconds: number;
+  people: number;
+}
+
 export interface ActiveTimeStats {
   /** First day any time was recorded. */
   recording_since: string | null;
   summary: {
     seconds: number;
     documents: number;
-    annotation: ActiveTimeAverage;
-    review: ActiveTimeAverage;
+    annotation: ActiveTimeSide;
+    review: ActiveTimeSide;
   };
   people: ActiveTimePersonRow[];
   documents: ActiveTimeDocumentRow[];

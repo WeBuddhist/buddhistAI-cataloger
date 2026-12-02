@@ -930,6 +930,11 @@ class ActiveTimeIn(BaseModel):
     seconds: int = Field(ge=1, le=3600)
 
 
+class ActiveTimeBucket(BaseModel):
+    documents: int = 0
+    avg_seconds: Optional[float] = None
+
+
 class ActiveTimeAverage(BaseModel):
     # Documents whose part this person finished in the range.
     finished: int = 0
@@ -937,6 +942,9 @@ class ActiveTimeAverage(BaseModel):
     averaged: int = 0
     # Over those documents; None when there are none yet.
     avg_seconds: Optional[float] = None
+    # Per short (up to 10 segments) and per long document.
+    short: ActiveTimeBucket = Field(default_factory=ActiveTimeBucket)
+    long: ActiveTimeBucket = Field(default_factory=ActiveTimeBucket)
     avg_segment_seconds: Optional[float] = None
 
 
@@ -967,11 +975,17 @@ class ActiveTimeDocumentRow(BaseModel):
     last_worked_at: Optional[datetime] = None
 
 
+class ActiveTimeSide(ActiveTimeAverage):
+    # Time spent on this kind of work in the range, and by how many people.
+    seconds: int = 0
+    people: int = 0
+
+
 class ActiveTimeSummary(BaseModel):
     seconds: int = 0
     documents: int = 0
-    annotation: ActiveTimeAverage = Field(default_factory=ActiveTimeAverage)
-    review: ActiveTimeAverage = Field(default_factory=ActiveTimeAverage)
+    annotation: ActiveTimeSide = Field(default_factory=ActiveTimeSide)
+    review: ActiveTimeSide = Field(default_factory=ActiveTimeSide)
 
 
 class ActiveTimeStatsResponse(BaseModel):
