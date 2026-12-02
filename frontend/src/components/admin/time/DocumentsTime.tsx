@@ -4,6 +4,7 @@ import { Search } from 'lucide-react';
 import type { ActiveTimeDocumentRow } from '@/api/outliner';
 import { Input } from '@/components/ui/input';
 import { formatDuration, STATUS_LABEL } from './format';
+import { InfoHint } from './InfoHint';
 
 const PAGE = 50;
 const PARTLY_HINT =
@@ -35,11 +36,9 @@ function WorkCell({
         {finished && !partly && <> · {finishedLabel}</>}
       </span>
       {partly && seconds > 0 && (
-        <span
-          className="mt-0.5 w-fit cursor-help rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-600"
-          title={PARTLY_HINT}
-        >
+        <span className="mt-0.5 inline-flex w-fit items-center gap-1 rounded bg-stone-100 px-1.5 py-0.5 text-[11px] text-stone-600">
           Partly recorded
+          <InfoHint text={PARTLY_HINT} align="left" />
         </span>
       )}
     </div>

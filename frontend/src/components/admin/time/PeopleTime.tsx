@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import type { ActiveTimePersonRow, ActiveTimeRole } from '@/api/outliner';
 import { formatDuration, formatShortDuration } from './format';
+import { InfoHint } from './InfoHint';
+import { SHORT_MAX_SEGMENTS, ShortLong } from './ShortLong';
 
-type SortField = 'name' | 'documents' | 'finished' | 'seconds' | 'avg_seconds' | 'avg_segment_seconds';
+type SortField = 'name' | 'documents' | 'finished' | 'seconds' | 'avg_segment_seconds';
 type SortDir = 'asc' | 'desc';
 
 const TABS: { role: ActiveTimeRole; label: string }[] = [
@@ -33,15 +35,18 @@ function SortHeader({
     icon = sort.dir === 'desc' ? <ArrowDown className="h-3.5 w-3.5" /> : <ArrowUp className="h-3.5 w-3.5" />;
   }
   return (
-    <th className={`px-4 py-3 ${alignRight ? 'text-right' : ''}`} title={hint}>
-      <button
-        type="button"
-        onClick={() => onSort(field)}
-        className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
-      >
-        {label}
-        {icon}
-      </button>
+    <th className={`px-4 py-3 ${alignRight ? 'text-right' : ''}`}>
+      <span className="inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => onSort(field)}
+          className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
+        >
+          {label}
+          {icon}
+        </button>
+        {hint && <InfoHint text={hint} align="right" />}
+      </span>
     </th>
   );
 }
@@ -76,8 +81,6 @@ export function PeopleTime({
         return dir * (av - bv);
       });
   }, [people, role, sort]);
-
-  const maxAvg = Math.max(0, ...rows.map((r) => r.avg_seconds ?? 0));
 
   const onSort = (field: SortField) =>
     setSort((s) => (s.field === field ? { field, dir: s.dir === 'desc' ? 'asc' : 'desc' } : { field, dir: field === 'name' ? 'asc' : 'desc' }));
@@ -141,13 +144,15 @@ export function PeopleTime({
                   sort={sort}
                   onSort={onSort}
                 />
-                <SortHeader
-                  field="avg_seconds"
-                  label="Per document"
-                  hint="Average time for one finished document"
-                  sort={sort}
-                  onSort={onSort}
-                />
+                <th className="px-4 py-3 text-right">
+                  <span className="inline-flex items-center gap-1.5 normal-case">
+                    Per document
+                    <InfoHint
+                      align="right"
+                      text={`Average time for one finished document, split by size: short = up to ${SHORT_MAX_SEGMENTS} segments, long = more. The number of documents each time is based on is shown next to it.`}
+                    />
+                  </span>
+                </th>
                 <SortHeader
                   field="avg_segment_seconds"
                   label="Per segment"
@@ -173,20 +178,8 @@ export function PeopleTime({
                   <td className="px-4 py-3 text-right tabular-nums">{p.documents.toLocaleString()}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{p.finished.toLocaleString()}</td>
                   <td className="px-4 py-3 text-right tabular-nums">{formatDuration(p.seconds)}</td>
-                  <td className="px-4 py-3" title={p.avg_seconds == null ? NO_AVERAGE : undefined}>
-                    <div className="flex items-center justify-end gap-3">
-                      {p.avg_seconds != null && maxAvg > 0 && (
-                        <div className="hidden h-2 w-24 rounded-full bg-stone-100 md:block" aria-hidden>
-                          <div
-                            className="h-2 rounded-full bg-blue-500"
-                            style={{ width: `${Math.max(4, (p.avg_seconds / maxAvg) * 100)}%` }}
-                          />
-                        </div>
-                      )}
-                      <span className="w-16 text-right font-medium tabular-nums text-foreground">
-                        {formatDuration(p.avg_seconds)}
-                      </span>
-                    </div>
+                  <td className="px-4 py-3 text-right" title={p.averaged ? undefined : NO_AVERAGE}>
+                    <ShortLong short={p.short} long={p.long} />
                   </td>
                   <td
                     className="px-4 py-3 text-right tabular-nums"

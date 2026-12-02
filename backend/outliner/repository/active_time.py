@@ -77,8 +77,20 @@ def recording_since(db: Session) -> Optional[date]:
     return db.execute(select(func.min(OutlinerActiveTime.day))).scalar()
 
 
+# Documents up to this many segments count as short, longer ones as long.
+SHORT_MAX_SEGMENTS = 10
+
+
+def _bucket(docs: List[Dict[str, Any]]) -> Dict[str, Any]:
+    return {
+        "documents": len(docs),
+        "avg_seconds": sum(x["seconds"] for x in docs) / len(docs) if docs else None,
+    }
+
+
 def _average(items: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Average over finished, fully recorded documents: per document, and per segment
+    """Averages over finished, fully recorded documents: per short and per long document
+    (inside each group the sizes are alike, so a plain average is fair), and per segment
     (total time over total segments, so long volumes weigh as much as their size)."""
     fair = [x for x in items if x["finished"] and not x["partly_recorded"]]
     seconds = sum(x["seconds"] for x in fair)
@@ -88,7 +100,18 @@ def _average(items: List[Dict[str, Any]]) -> Dict[str, Any]:
         # How many documents the averages are based on.
         "averaged": len(fair),
         "avg_seconds": seconds / len(fair) if fair else None,
+        "short": _bucket([x for x in fair if x["segments"] <= SHORT_MAX_SEGMENTS]),
+        "long": _bucket([x for x in fair if x["segments"] > SHORT_MAX_SEGMENTS]),
         "avg_segment_seconds": seconds / segments if segments else None,
+    }
+
+
+def _summary_side(items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """One kind of work for the headline: time in the range, who did it, and the averages."""
+    return {
+        **_average(items),
+        "seconds": sum(x["seconds_in_range"] for x in items),
+        "people": len({x["user_id"] for x in items}),
     }
 
 
@@ -254,8 +277,8 @@ def time_stats(
         "summary": {
             "seconds": sum(x["seconds_in_range"] for x in items),
             "documents": len(by_doc),
-            "annotation": _average([x for x in items if x["role"] == ROLE_ANNOTATOR]),
-            "review": _average([x for x in items if x["role"] == ROLE_REVIEWER]),
+            "annotation": _summary_side([x for x in items if x["role"] == ROLE_ANNOTATOR]),
+            "review": _summary_side([x for x in items if x["role"] == ROLE_REVIEWER]),
         },
         "people": people,
         "documents": documents[:document_limit],

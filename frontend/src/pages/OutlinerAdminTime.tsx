@@ -10,6 +10,7 @@ import { getDefaultDateRange } from '@/components/admin/documents/utils';
 import { Button } from '@/components/ui/button';
 import { SkeletonLarger } from '@/components/ui/skeleton';
 import { TimeSummary } from '@/components/admin/time/TimeSummary';
+import { TimeCountingInfo } from '@/components/admin/time/TimeCountingInfo';
 import { PeopleTime } from '@/components/admin/time/PeopleTime';
 import { DocumentsTime } from '@/components/admin/time/DocumentsTime';
 
@@ -57,19 +58,27 @@ function OutlinerAdminTime() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4 md:p-6">
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h2 className="text-2xl font-semibold tracking-tight text-foreground">Time per task</h2>
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-2xl font-semibold tracking-tight text-foreground">Time per task</h2>
+            <TimeCountingInfo recordingSince={data?.recording_since} />
+          </div>
           <p className="mt-1 text-sm text-muted-foreground">
             How long outlining and reviewing take, counting only the time people actively work.
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <UserFilter value={draft.userId} onChange={(userId) => setDraft((d) => ({ ...d, userId }))} />
-          <DateRangeFilter
-            onUpdateStartDate={(sd) => setDraft((d) => ({ ...d, startDate: sd }))}
-            onUpdateEndDate={(ed) => setDraft((d) => ({ ...d, endDate: ed }))}
-          />
+        {/* One line: person, from – to, Apply. Moves below the title as a whole on narrow screens. */}
+        <div className="flex shrink-0 items-center gap-2 rounded-xl border border-stone-200/80 bg-white p-2 shadow-sm">
+          <div className="w-44">
+            <UserFilter value={draft.userId} onChange={(userId) => setDraft((d) => ({ ...d, userId }))} />
+          </div>
+          <div className="flex items-center gap-2 [&_input]:w-36">
+            <DateRangeFilter
+              onUpdateStartDate={(sd) => setDraft((d) => ({ ...d, startDate: sd }))}
+              onUpdateEndDate={(ed) => setDraft((d) => ({ ...d, endDate: ed }))}
+            />
+          </div>
           <Button disabled={unchanged} onClick={applyFilters}>
             Apply
           </Button>
