@@ -1272,6 +1272,92 @@ export const getStatistics = async (
   return handleApiResponse(response);
 };
 
+// ==================== Active time (time per task) ====================
+
+export type ActiveTimeRole = 'annotator' | 'reviewer';
+
+/** Whether my time on this document counts now, and as which role (null: it does not). */
+export const getActiveTimeTurn = async (documentId: string): Promise<{ role: ActiveTimeRole | null }> => {
+  const response = await outlinerFetch(`${OUTLINER_BASE_URL}/documents/${documentId}/active-time/turn`);
+  return handleApiResponse(response);
+};
+
+/** Adds one visit's active seconds. `keepalive` lets the request finish while the page closes. */
+export const addOutlinerActiveTime = async (documentId: string, seconds: number, keepalive = false) => {
+  const response = await outlinerFetch(`${OUTLINER_BASE_URL}/documents/${documentId}/active-time`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ seconds }),
+    keepalive,
+  });
+  if (!response.ok) throw new Error(`Active time not saved (${response.status})`);
+};
+
+/** Averages count finished, fully recorded documents only; null when there are none yet. */
+export interface ActiveTimeAverage {
+  /** Documents whose part was finished in the range (submitted / approved). */
+  finished: number;
+  /** Finished documents that were fully recorded: what the averages are based on. */
+  averaged: number;
+  avg_seconds: number | null;
+  avg_segment_seconds: number | null;
+}
+
+export interface ActiveTimePersonRow extends ActiveTimeAverage {
+  user_id: string;
+  name: string;
+  role: ActiveTimeRole;
+  /** Documents worked on in the range. */
+  documents: number;
+  /** Time worked in the range. */
+  seconds: number;
+}
+
+export interface ActiveTimeDocumentRow {
+  document_id: string;
+  filename: string | null;
+  status: string | null;
+  segments: number;
+  annotator: string | null;
+  reviewer: string | null;
+  /** Each side's full time on the document (all days). */
+  annotation_seconds: number;
+  review_seconds: number;
+  annotation_finished: boolean;
+  review_finished: boolean;
+  /** Partly done before time recording began: left out of averages. */
+  annotation_partly_recorded: boolean;
+  review_partly_recorded: boolean;
+  last_worked_at: string | null;
+}
+
+export interface ActiveTimeStats {
+  /** First day any time was recorded. */
+  recording_since: string | null;
+  summary: {
+    seconds: number;
+    documents: number;
+    annotation: ActiveTimeAverage;
+    review: ActiveTimeAverage;
+  };
+  people: ActiveTimePersonRow[];
+  documents: ActiveTimeDocumentRow[];
+  documents_total: number;
+}
+
+export const getActiveTimeStats = async (
+  user_id?: string,
+  start_date?: string,
+  end_date?: string,
+): Promise<ActiveTimeStats> => {
+  const params = new URLSearchParams();
+  if (user_id) params.append('user_id', user_id);
+  if (start_date) params.append('start_date', start_date);
+  if (end_date) params.append('end_date', end_date);
+  const response = await outlinerFetch(`${OUTLINER_BASE_URL}/dashboard/active-time?${params.toString()}`);
+  return handleApiResponse(response);
+};
+
 // ==================== Work Groups ====================
 // A group links annotators and reviewers to one BDRC volume batch.
 

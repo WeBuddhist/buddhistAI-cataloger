@@ -11,3 +11,4 @@ from outliner.models.segment import OutlinerSegment
 from outliner.models.segment_rejection import SegmentRejection
 from outliner.models.segment_review import SegmentReview
 from outliner.models.ai_outline_run import OutlinerAiOutlineRun
+from outliner.models.active_time import OutlinerActiveTime

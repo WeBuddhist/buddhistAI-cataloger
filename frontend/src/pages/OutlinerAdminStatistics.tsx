@@ -10,7 +10,6 @@ import DateRangeFilter from '@/components/admin/documents/DateRangeFilter';
 import { Button } from '@/components/ui/button';
 import { getDefaultDateRange } from '@/components/admin/documents/utils';
 import type { AnnotatorApprovedRow, ReviewerApprovedRow } from '@/api/outliner';
-
 type AnnotatorSortField = 'name' | 'segments_approved' | 'edited_segments' | 'rejection_rate';
 type ReviewerSortField =
   | 'name'

@@ -5,6 +5,7 @@ import {
   useDocument,
 } from '../hooks';
 import { SkeletonLarger } from '@/components/ui/skeleton';
+import { useOutlinerActiveTime } from '@/hooks/useOutlinerActiveTime';
 
 function OutlinerAdminSegment() {
   const { documentId } = useParams<{ documentId: string }>();
@@ -13,6 +14,8 @@ function OutlinerAdminSegment() {
 
   const { document: selectedDocument, isLoading: isLoadingDocument } = useDocument(documentId);
   const segments = selectedDocument?.segments ?? [];
+  // Time per task: counts while this document is mine to review (or fix, if I annotated it).
+  useOutlinerActiveTime(documentId, selectedDocument);
 
   // Redirect if no documentId is provided
   if (!documentId) {

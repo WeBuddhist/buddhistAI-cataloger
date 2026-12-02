@@ -5,6 +5,7 @@ import { UnsavedChangesDialog } from '@/components/outliner/UnsavedChangesDialog
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useOutlinerDocument } from '@/hooks/useOutlinerDocument'
 import { useAITextEndings } from '@/hooks/useAITextEndings'
+import { useOutlinerActiveTime } from '@/hooks/useOutlinerActiveTime'
 import {
   outlinerSegmentToTextSegment,
   checkDocumentSanity,
@@ -79,6 +80,9 @@ const OutlinerWorkspace: React.FC = () => {
   const isReadOnly =
     outlinerDocument?.status === 'approved' &&
     !outlinerDocument.segments?.some((segment) => segment.status === 'rejected')
+
+  // Time per task: counts while this document is mine to work on.
+  useOutlinerActiveTime(documentId || undefined, outlinerDocument)
 
   // Convert OutlinerSegment[] to TextSegment[]
   const currentSegments: TextSegment[] = useMemo(

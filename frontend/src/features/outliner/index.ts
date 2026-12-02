@@ -15,4 +15,5 @@ export {
   AdminBDRCWorks,
   AdminBDRCPersons,
   AdminStatistics,
+  AdminTime,
 } from './pages'
