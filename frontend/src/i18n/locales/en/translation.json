@@ -2139,6 +2139,8 @@
     "personRole": {
       "author": "Main author",
       "commentator": "Commentator",
+      "compiler": "Compiler",
+      "lotsawa": "Lotsawa (translator)",
       "oral_teacher": "Teacher (gave the teaching)",
       "other": "Other",
       "terton": "Tertön",
@@ -2188,8 +2190,10 @@
       "viewTitle": "View {{title}}"
     },
     "roleHint": {
-      "author": "Wrote or composed the text.",
+      "author": "Wrote or composed the text. For a commentary: who wrote the commentary, not the root text.",
       "commentator": "Wrote this commentary on another text.",
+      "compiler": "Put the text together from other material.",
+      "lotsawa": "Translated the text into Tibetan.",
       "oral_teacher": "Gave the teaching that someone else wrote down.",
       "other": "Another role: write it in the box.",
       "terton": "Revealed this terma.",
@@ -2217,9 +2221,15 @@
       "writtenDifferently": "The name may be written differently, or given in another version."
     },
     "skip": {
+      "author_not_found": "I couldn't find the author",
+      "author_not_known": "Author is not known",
       "author_unknown": "Author unknown at all",
       "text_not_clean": "Text is not clean",
       "text_not_cropped": "Text is not cropped properly"
+    },
+    "skipHint": {
+      "author_not_found": "There may be an author, but I couldn't identify them from the text or by searching.",
+      "author_not_known": "Nobody knows who wrote this text: it is generally accepted as anonymous."
     },
     "source": {
       "onBdrc": "{{n}} of {{count}} on BDRC",

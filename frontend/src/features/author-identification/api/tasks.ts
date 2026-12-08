@@ -4,7 +4,7 @@
 import { API_URL } from '@/config/api';
 import { fetchWithAccessToken } from '@/lib/fetchWithAccessToken';
 import type { AnswerPerson, AuthorAnswer, AuthorTask, ExtractedName, SavedAnswer, TaskSummary, TextVersion } from '../types';
-import { isSkipReason, ROLE_CODE, roleOfCode } from '../guidelines';
+import { isSkipReason, isUnknownAuthor, roleForApi, roleOfCode, UNKNOWN_REASON, unknownReasonOf } from '../guidelines';
 import { cleanName, findName, hasTibetan, wylieToTibetan } from '../utils';
 import { tr } from '../i18n';
 
@@ -183,11 +183,13 @@ interface ApiAnswer {
   note: string | null;
   text_rejected: boolean;
   reject_reason: string | null;
+  data?: Record<string, unknown> | null;
   decided_at: string;
 }
 
 const personOf = (p: ApiAnswerPerson, fallback: number | null): AnswerPerson => {
-  const roled = { role: roleOfCode(p.role), roleOther: p.role_other, confidence: p.confidence ?? fallback };
+  const role = roleOfCode(p.role, p.role_other);
+  const roled = { role, roleOther: role === 'other' ? p.role_other : undefined, confidence: p.confidence ?? fallback };
   return p.person_answer === 'bdrc' && p.p_id
     ? { ...roled, inBdrc: true, personId: p.p_id, name: p.person_name ?? p.p_id }
     : { ...roled, inBdrc: false, name: p.name_bo ?? '' };
@@ -198,7 +200,7 @@ function savedOf(a: ApiAnswer | null | undefined): SavedAnswer | null {
   if (!a) return null;
   const base = { note: a.note ?? '', savedAt: a.decided_at.endsWith('Z') ? a.decided_at : `${a.decided_at}Z` };
   if (a.text_rejected) return isSkipReason(a.reject_reason) ? { ...base, kind: 'skipped', reason: a.reject_reason } : null;
-  if (a.person_answer === 'unknown') return { ...base, kind: 'skipped', reason: 'author_unknown' };
+  if (a.person_answer === 'unknown') return { ...base, kind: 'skipped', reason: unknownReasonOf(a.data?.unknown_reason) };
   if (a.persons?.length) return { ...base, kind: 'persons', persons: a.persons.map((p) => personOf(p, a.confidence)) };
   return null;
 }
@@ -206,8 +208,7 @@ function savedOf(a: ApiAnswer | null | undefined): SavedAnswer | null {
 /** A person as our backend takes it: BDRC's form, with the name kept to show here. */
 const apiPerson = (p: AnswerPerson): ApiAnswerPerson => ({
   ...(p.inBdrc ? { person_answer: 'bdrc', p_id: p.personId, person_name: p.name } : { person_answer: 'not_in_bdrc', name_bo: p.name }),
-  role: ROLE_CODE[p.role],
-  ...(p.role === 'other' ? { role_other: p.roleOther ?? '' } : {}),
+  ...roleForApi(p.role, p.roleOther),
   ...(p.confidence == null ? {} : { confidence: p.confidence }),
 });
 
@@ -215,9 +216,11 @@ const apiPerson = (p: AnswerPerson): ApiAnswerPerson => ({
 function bodyOf(answer: AuthorAnswer, editionId: string) {
   const note = answer.note.trim() || null;
   if (answer.kind === 'skipped') {
-    return answer.reason === 'author_unknown'
-      ? { edition_id: editionId, person_answer: 'unknown', note }
-      : { edition_id: editionId, text_rejected: true, reject_reason: answer.reason, note };
+    if (!isUnknownAuthor(answer.reason)) {
+      return { edition_id: editionId, text_rejected: true, reject_reason: answer.reason, note };
+    }
+    const unknownReason = UNKNOWN_REASON[answer.reason];
+    return { edition_id: editionId, person_answer: 'unknown', note, ...(unknownReason ? { data: { unknown_reason: unknownReason } } : {}) };
   }
   return { edition_id: editionId, persons: answer.persons.map(apiPerson), note };
 }

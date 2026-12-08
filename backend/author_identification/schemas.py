@@ -12,6 +12,9 @@ Role = Literal["annotator", "reviewer", "admin"]
 # "other" with role_other in the annotator's words.
 PERSON_ROLES = ("R0ER0019", "R0ER0014", "R0ER0025", "R0ER0024", "R0ER0032", "other")
 MAIN_AUTHOR = "R0ER0019"
+# Why "I don't know", in data.unknown_reason (sent to BDRC as is): nobody knows who wrote the
+# text, or the annotator couldn't find the author. Answers from before have none.
+UNKNOWN_REASONS = ("not_known", "not_found")
 
 
 class MeOut(BaseModel):
@@ -79,10 +82,11 @@ class PersonIn(BaseModel):
             raise ValueError('role_other is only given with role "other".')
         return self
 
-    def key(self) -> tuple[str, str]:
-        """Who, in which role: the same person may not be twice in one role."""
+    def key(self) -> tuple[str, str, str]:
+        """Who, in which role: the same person may not be twice in one role. As BDRC's API,
+        "other" roles differ by role_other (lotsawa and compiler are both sent as "other")."""
         who = self.p_id if self.person_answer == "bdrc" else (self.name_bo or "").strip()
-        return (who or "", self.role)
+        return (who or "", self.role, (self.role_other or "").strip())
 
 
 class AnswerIn(BaseModel):
@@ -108,6 +112,11 @@ class AnswerIn(BaseModel):
     def _combinations(self) -> "AnswerIn":
         if self.person_answer == "unknown" and self.persons:
             raise ValueError('"I don\'t know" comes without persons.')
+        unknown_reason = self.data.get("unknown_reason")
+        if unknown_reason is not None and self.person_answer != "unknown":
+            raise ValueError('data.unknown_reason is only given with "I don\'t know".')
+        if unknown_reason is not None and unknown_reason not in UNKNOWN_REASONS:
+            raise ValueError(f"data.unknown_reason is one of {', '.join(UNKNOWN_REASONS)}.")
         if self.text_rejected and _blank(self.reject_reason):
             raise ValueError("A rejected text needs a reason.")
         if not self.text_rejected and not _blank(self.reject_reason):
@@ -285,7 +294,8 @@ class OverviewOut(BaseModel):
     # Oldest first. Empty, with the reason in batch_error, when BDRC can't be reached.
     batches: list[BatchProgressOut]
     batch_error: str | None = None
-    # Current answers skipped, per reason: author_unknown, text_not_clean, text_not_cropped.
+    # Current answers skipped, per reason: author_not_known, author_not_found, author_unknown
+    # (before the split), text_not_clean, text_not_cropped.
     skipped_by_reason: dict[str, int]
     # Duplicate reports: to_check (no decision yet), same, different.
     duplicates: dict[str, int]

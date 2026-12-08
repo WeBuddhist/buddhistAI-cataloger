@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { CONFIDENCE, confidenceHint, PERSON_ROLES, roleLabel, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
+import { CONFIDENCE, confidenceHint, PERSON_ROLES, roleLabel, skipHint, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
 import { usePersonSearch, useSaveAnswer } from '../hooks';
 import type { AnswerPerson, AuthorAnswer, BdrcPerson, NameCandidate, SavedAnswer, TextVersion } from '../types';
 import { cleanName, FIELD, personLabel, sameName } from '../utils';
@@ -460,7 +460,8 @@ function OtherStep({
               ) : (
                 <fieldset className="space-y-2">
                   <legend className="mb-2 text-sm text-gray-600">{t('panel.whySkip')}</legend>
-                  {SKIP_REASONS.map((r) => (
+                  {/* A reason no longer offered (author_unknown) stays listed for an answer that has it. */}
+                  {(reason && !SKIP_REASONS.some((r) => r.id === reason) ? [...SKIP_REASONS, { id: reason }] : SKIP_REASONS).map((r) => (
                     <label
                       key={r.id}
                       className={`flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-sm ${
@@ -474,7 +475,10 @@ function OtherStep({
                         onChange={() => onReasonChange(r.id)}
                         className="h-4 w-4 shrink-0 accent-blue-600"
                       />
-                      {skipLabel(r.id)}
+                      <span className="flex flex-col">
+                        <span>{skipLabel(r.id)}</span>
+                        {skipHint(r.id) && <span className="text-xs text-gray-500">{skipHint(r.id)}</span>}
+                      </span>
                     </label>
                   ))}
                 </fieldset>
@@ -541,13 +545,14 @@ function RolePicker({
       <span id={`${id}-label`} className="text-sm font-medium text-gray-700">
         {t('panel.role')}
       </span>
-      {/* A dropdown: six roles are too many to show at once. Each with what it means. */}
+      {/* A dropdown: seven roles are too many to show at once. Each with what it means. */}
       <Select value={value} onValueChange={(r) => onChange(r as PersonRole)}>
         <SelectTrigger aria-labelledby={`${id}-label`} size="sm" className={`h-8 w-full bg-white text-sm ${FIELD}`}>
           <SelectValue>{roleLabel(value)}</SelectValue>
         </SelectTrigger>
         <SelectContent className={`${scope} bg-white`}>
-          {PERSON_ROLES.map((r) => (
+          {/* A role no longer offered (commentator) stays listed for an answer that has it. */}
+          {(PERSON_ROLES.includes(value) ? PERSON_ROLES : [...PERSON_ROLES, value]).map((r) => (
             <SelectItem key={r} value={r} className="cursor-pointer py-1.5">
               <span className="flex flex-col items-start">
                 <span className="text-sm text-gray-900">{roleLabel(r)}</span>
