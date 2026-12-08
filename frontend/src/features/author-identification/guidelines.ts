@@ -16,26 +16,61 @@ export const isSkipReason = (value: string | null | undefined): value is SkipRea
 export const skipLabel = (reason: SkipReason) => tr(`skip.${reason}`);
 
 /**
- * The role the chosen person had in the text, as the annotators asked (Emma) and as BDRC's
- * editions API lists them; "other" with the role in the annotator's words.
+ * Every role this tool knows, including "commentator", which is no longer offered (decided
+ * with Elie and Emma, 8 Dec 2026: the author of a commentary is its main author) but is still
+ * read so that answers given with it show as they were.
  */
-export const PERSON_ROLES = ['author', 'commentator', 'terton', 'transcriber', 'oral_teacher', 'other'] as const;
+export const ALL_PERSON_ROLES = [
+  'author', 'commentator', 'terton', 'transcriber', 'oral_teacher', 'lotsawa', 'compiler', 'other',
+] as const;
 
-export type PersonRole = (typeof PERSON_ROLES)[number];
+export type PersonRole = (typeof ALL_PERSON_ROLES)[number];
 
-/** BDRC's role codes (GET /editions/roles). */
+/** The roles an annotator can choose; "other" with the role in the annotator's words. */
+export const PERSON_ROLES: readonly PersonRole[] = [
+  'author', 'terton', 'transcriber', 'oral_teacher', 'lotsawa', 'compiler', 'other',
+];
+
+/**
+ * BDRC's role codes (GET /editions/roles). Lotsawa and compiler have no code in BDRC's
+ * editions API yet: they are sent as "other" with a fixed role_other (OTHER_ROLE_TEXT).
+ */
 export const ROLE_CODE: Record<PersonRole, string> = {
   author: 'R0ER0019',
   commentator: 'R0ER0014',
   terton: 'R0ER0025',
   transcriber: 'R0ER0024',
   oral_teacher: 'R0ER0032',
+  lotsawa: 'other',
+  compiler: 'other',
   other: 'other',
 };
 
-/** The role of a code; the main author's for none or one this tool doesn't know. */
-export const roleOfCode = (code: string | null | undefined): PersonRole =>
-  PERSON_ROLES.find((r) => ROLE_CODE[r] === code) ?? 'author';
+/** The fixed role_other sent for the roles BDRC's API takes only as "other". */
+export const OTHER_ROLE_TEXT: Partial<Record<PersonRole, string>> = {
+  lotsawa: 'lotsawa',
+  compiler: 'compiler',
+};
+
+/**
+ * The role of a code (and role_other, for "other"); the main author's for none or a code
+ * this tool doesn't know.
+ */
+export const roleOfCode = (code: string | null | undefined, roleOther?: string | null): PersonRole => {
+  if (code === 'other') {
+    const text = (roleOther ?? '').trim().toLowerCase();
+    const fixed = ALL_PERSON_ROLES.find((r) => OTHER_ROLE_TEXT[r] === text);
+    return fixed ?? 'other';
+  }
+  return ALL_PERSON_ROLES.find((r) => r !== 'other' && ROLE_CODE[r] === code) ?? 'author';
+};
+
+/** The role as BDRC's API takes it: its code, and role_other for "other" and the fixed ones. */
+export const roleForApi = (role: PersonRole, roleOther?: string): { role: string; role_other?: string } => {
+  const fixed = OTHER_ROLE_TEXT[role];
+  if (fixed) return { role: 'other', role_other: fixed };
+  return role === 'other' ? { role: 'other', role_other: roleOther ?? '' } : { role: ROLE_CODE[role] };
+};
 
 /** In the language chosen (translations: authorIdentification.personRole.*). */
 export const roleLabel = (role: PersonRole) => tr(`personRole.${role}`);

@@ -2139,6 +2139,8 @@
     "personRole": {
       "author": "Main author",
       "commentator": "Commentator",
+      "compiler": "Compiler",
+      "lotsawa": "Lotsawa (translator)",
       "oral_teacher": "Teacher (gave the teaching)",
       "other": "Other",
       "terton": "Tertön",
@@ -2188,8 +2190,10 @@
       "viewTitle": "View {{title}}"
     },
     "roleHint": {
-      "author": "Wrote or composed the text.",
+      "author": "Wrote or composed the text. For a commentary: who wrote the commentary, not the root text.",
       "commentator": "Wrote this commentary on another text.",
+      "compiler": "Put the text together from other material.",
+      "lotsawa": "Translated the text into Tibetan.",
       "oral_teacher": "Gave the teaching that someone else wrote down.",
       "other": "Another role: write it in the box.",
       "terton": "Revealed this terma.",

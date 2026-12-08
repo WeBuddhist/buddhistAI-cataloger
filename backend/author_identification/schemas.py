@@ -79,10 +79,11 @@ class PersonIn(BaseModel):
             raise ValueError('role_other is only given with role "other".')
         return self
 
-    def key(self) -> tuple[str, str]:
-        """Who, in which role: the same person may not be twice in one role."""
+    def key(self) -> tuple[str, str, str]:
+        """Who, in which role: the same person may not be twice in one role. As BDRC's API,
+        "other" roles differ by role_other (lotsawa and compiler are both sent as "other")."""
         who = self.p_id if self.person_answer == "bdrc" else (self.name_bo or "").strip()
-        return (who or "", self.role)
+        return (who or "", self.role, (self.role_other or "").strip())
 
 
 class AnswerIn(BaseModel):

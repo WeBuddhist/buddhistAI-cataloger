@@ -4,7 +4,7 @@
 import { API_URL } from '@/config/api';
 import { fetchWithAccessToken } from '@/lib/fetchWithAccessToken';
 import type { AnswerPerson, AuthorAnswer, AuthorTask, ExtractedName, SavedAnswer, TaskSummary, TextVersion } from '../types';
-import { isSkipReason, ROLE_CODE, roleOfCode } from '../guidelines';
+import { isSkipReason, roleForApi, roleOfCode } from '../guidelines';
 import { cleanName, findName, hasTibetan, wylieToTibetan } from '../utils';
 import { tr } from '../i18n';
 
@@ -187,7 +187,8 @@ interface ApiAnswer {
 }
 
 const personOf = (p: ApiAnswerPerson, fallback: number | null): AnswerPerson => {
-  const roled = { role: roleOfCode(p.role), roleOther: p.role_other, confidence: p.confidence ?? fallback };
+  const role = roleOfCode(p.role, p.role_other);
+  const roled = { role, roleOther: role === 'other' ? p.role_other : undefined, confidence: p.confidence ?? fallback };
   return p.person_answer === 'bdrc' && p.p_id
     ? { ...roled, inBdrc: true, personId: p.p_id, name: p.person_name ?? p.p_id }
     : { ...roled, inBdrc: false, name: p.name_bo ?? '' };
@@ -206,8 +207,7 @@ function savedOf(a: ApiAnswer | null | undefined): SavedAnswer | null {
 /** A person as our backend takes it: BDRC's form, with the name kept to show here. */
 const apiPerson = (p: AnswerPerson): ApiAnswerPerson => ({
   ...(p.inBdrc ? { person_answer: 'bdrc', p_id: p.personId, person_name: p.name } : { person_answer: 'not_in_bdrc', name_bo: p.name }),
-  role: ROLE_CODE[p.role],
-  ...(p.role === 'other' ? { role_other: p.roleOther ?? '' } : {}),
+  ...roleForApi(p.role, p.roleOther),
   ...(p.confidence == null ? {} : { confidence: p.confidence }),
 });
 

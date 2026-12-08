@@ -541,13 +541,14 @@ function RolePicker({
       <span id={`${id}-label`} className="text-sm font-medium text-gray-700">
         {t('panel.role')}
       </span>
-      {/* A dropdown: six roles are too many to show at once. Each with what it means. */}
+      {/* A dropdown: seven roles are too many to show at once. Each with what it means. */}
       <Select value={value} onValueChange={(r) => onChange(r as PersonRole)}>
         <SelectTrigger aria-labelledby={`${id}-label`} size="sm" className={`h-8 w-full bg-white text-sm ${FIELD}`}>
           <SelectValue>{roleLabel(value)}</SelectValue>
         </SelectTrigger>
         <SelectContent className={`${scope} bg-white`}>
-          {PERSON_ROLES.map((r) => (
+          {/* A role no longer offered (commentator) stays listed for an answer that has it. */}
+          {(PERSON_ROLES.includes(value) ? PERSON_ROLES : [...PERSON_ROLES, value]).map((r) => (
             <SelectItem key={r} value={r} className="cursor-pointer py-1.5">
               <span className="flex flex-col items-start">
                 <span className="text-sm text-gray-900">{roleLabel(r)}</span>
