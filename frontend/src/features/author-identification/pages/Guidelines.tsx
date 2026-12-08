@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import RequireAccess from '../access/RequireAccess';
-import { CONFIDENCE, skipLabel, SKIP_REASONS } from '../guidelines';
+import { CONFIDENCE, skipHint, skipLabel, SKIP_REASONS } from '../guidelines';
 import { Trans } from 'react-i18next';
 import { useT } from '../i18n';
 
@@ -94,6 +94,7 @@ export default function Guidelines() {
               {SKIP_REASONS.map((r) => (
                 <li key={r.id} className="rounded-md border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-800">
                   {skipLabel(r.id)}
+                  {skipHint(r.id) && <span className="block text-xs text-gray-500">{skipHint(r.id)}</span>}
                 </li>
               ))}
             </ul>

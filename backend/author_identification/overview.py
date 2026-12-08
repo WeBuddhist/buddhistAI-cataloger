@@ -70,10 +70,13 @@ _PEOPLE = text(
 # Each text's current answer that was skipped, by why.
 _SKIPPED = text(
     """
-    SELECT CASE WHEN text_rejected THEN coalesce(reject_reason, 'text_not_clean') ELSE 'author_unknown' END AS reason,
+    SELECT CASE WHEN text_rejected THEN coalesce(reject_reason, 'text_not_clean')
+                WHEN data->>'unknown_reason' = 'not_known' THEN 'author_not_known'
+                WHEN data->>'unknown_reason' = 'not_found' THEN 'author_not_found'
+                ELSE 'author_unknown' END AS reason,
            count(*) AS n
     FROM (
-        SELECT DISTINCT ON (batch_id, item_id) text_rejected, reject_reason, person_answer
+        SELECT DISTINCT ON (batch_id, item_id) text_rejected, reject_reason, person_answer, data
         FROM author_identification_answers
         ORDER BY batch_id, item_id, created_at DESC
     ) current
@@ -84,7 +87,8 @@ _SKIPPED = text(
 
 
 def _skipped(db: Session) -> dict[str, int]:
-    counts = {"author_unknown": 0, "text_not_clean": 0, "text_not_cropped": 0}
+    # author_unknown: "I don't know" given before it was split in two (no data.unknown_reason).
+    counts = {"author_not_known": 0, "author_not_found": 0, "author_unknown": 0, "text_not_clean": 0, "text_not_cropped": 0}
     for reason, n in db.execute(_SKIPPED).all():
         counts[reason] = counts.get(reason, 0) + n
     return counts

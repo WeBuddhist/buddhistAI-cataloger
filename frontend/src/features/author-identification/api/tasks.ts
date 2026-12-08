@@ -4,7 +4,7 @@
 import { API_URL } from '@/config/api';
 import { fetchWithAccessToken } from '@/lib/fetchWithAccessToken';
 import type { AnswerPerson, AuthorAnswer, AuthorTask, ExtractedName, SavedAnswer, TaskSummary, TextVersion } from '../types';
-import { isSkipReason, roleForApi, roleOfCode } from '../guidelines';
+import { isSkipReason, isUnknownAuthor, roleForApi, roleOfCode, UNKNOWN_REASON, unknownReasonOf } from '../guidelines';
 import { cleanName, findName, hasTibetan, wylieToTibetan } from '../utils';
 import { tr } from '../i18n';
 
@@ -183,6 +183,7 @@ interface ApiAnswer {
   note: string | null;
   text_rejected: boolean;
   reject_reason: string | null;
+  data?: Record<string, unknown> | null;
   decided_at: string;
 }
 
@@ -199,7 +200,7 @@ function savedOf(a: ApiAnswer | null | undefined): SavedAnswer | null {
   if (!a) return null;
   const base = { note: a.note ?? '', savedAt: a.decided_at.endsWith('Z') ? a.decided_at : `${a.decided_at}Z` };
   if (a.text_rejected) return isSkipReason(a.reject_reason) ? { ...base, kind: 'skipped', reason: a.reject_reason } : null;
-  if (a.person_answer === 'unknown') return { ...base, kind: 'skipped', reason: 'author_unknown' };
+  if (a.person_answer === 'unknown') return { ...base, kind: 'skipped', reason: unknownReasonOf(a.data?.unknown_reason) };
   if (a.persons?.length) return { ...base, kind: 'persons', persons: a.persons.map((p) => personOf(p, a.confidence)) };
   return null;
 }
@@ -215,9 +216,11 @@ const apiPerson = (p: AnswerPerson): ApiAnswerPerson => ({
 function bodyOf(answer: AuthorAnswer, editionId: string) {
   const note = answer.note.trim() || null;
   if (answer.kind === 'skipped') {
-    return answer.reason === 'author_unknown'
-      ? { edition_id: editionId, person_answer: 'unknown', note }
-      : { edition_id: editionId, text_rejected: true, reject_reason: answer.reason, note };
+    if (!isUnknownAuthor(answer.reason)) {
+      return { edition_id: editionId, text_rejected: true, reject_reason: answer.reason, note };
+    }
+    const unknownReason = UNKNOWN_REASON[answer.reason];
+    return { edition_id: editionId, person_answer: 'unknown', note, ...(unknownReason ? { data: { unknown_reason: unknownReason } } : {}) };
   }
   return { edition_id: editionId, persons: answer.persons.map(apiPerson), note };
 }

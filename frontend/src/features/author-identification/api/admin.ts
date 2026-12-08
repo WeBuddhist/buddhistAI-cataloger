@@ -29,7 +29,7 @@ export interface PersonProgress {
 export interface Overview {
   /** Oldest first; empty, with batch_error, when BDRC can't be reached. */
   batches: BatchProgress[];
-  /** Current answers skipped: author_unknown, text_not_clean, text_not_cropped. */
+  /** Current answers skipped: author_not_known, author_not_found, author_unknown (before the split), text_not_clean, text_not_cropped. */
   skipped_by_reason: Record<string, number>;
   /** Duplicate reports: to_check, same, different. */
   duplicates: { to_check: number; same: number; different: number };

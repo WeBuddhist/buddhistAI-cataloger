@@ -2,18 +2,45 @@
 import { tr } from './i18n';
 
 /**
- * Why a text is skipped. The first two are problems of the text itself: BDRC gets them as
- * a rejected text with that reason. "Author unknown" is sent as "I don't know".
+ * Every reason this tool knows for skipping a text. The text's own problems (not clean, not
+ * cropped) go to BDRC as a rejected text with that reason. The author ones go as "I don't
+ * know", with which case in data.unknown_reason (UNKNOWN_REASON). "author_unknown" is the
+ * single case of before (8 Dec 2026, split in two with Emma and Elie): no longer offered,
+ * still shown for answers given with it.
  */
-export const SKIP_REASONS = [{ id: 'text_not_clean' }, { id: 'text_not_cropped' }, { id: 'author_unknown' }] as const;
+export const ALL_SKIP_REASONS = [
+  'text_not_clean', 'text_not_cropped', 'author_not_known', 'author_not_found', 'author_unknown',
+] as const;
 
-export type SkipReason = (typeof SKIP_REASONS)[number]['id'];
+export type SkipReason = (typeof ALL_SKIP_REASONS)[number];
+
+/** The reasons an annotator can choose, in this order. */
+export const SKIP_REASONS: readonly { id: SkipReason }[] = [
+  { id: 'text_not_clean' }, { id: 'text_not_cropped' }, { id: 'author_not_known' }, { id: 'author_not_found' },
+];
 
 export const isSkipReason = (value: string | null | undefined): value is SkipReason =>
-  SKIP_REASONS.some((r) => r.id === value);
+  (ALL_SKIP_REASONS as readonly string[]).includes(value ?? '');
+
+/** The reasons sent as "I don't know" (person_answer "unknown"), not as a rejected text. */
+export const isUnknownAuthor = (reason: SkipReason) =>
+  reason === 'author_not_known' || reason === 'author_not_found' || reason === 'author_unknown';
+
+/** data.unknown_reason as sent to BDRC; none for the old single case. */
+export const UNKNOWN_REASON: Partial<Record<SkipReason, string>> = {
+  author_not_known: 'not_known',
+  author_not_found: 'not_found',
+};
+
+/** The skip reason of a saved "I don't know", from its data.unknown_reason. */
+export const unknownReasonOf = (value: unknown): SkipReason =>
+  ALL_SKIP_REASONS.find((r) => UNKNOWN_REASON[r] !== undefined && UNKNOWN_REASON[r] === value) ?? 'author_unknown';
 
 /** In the language chosen (translations: authorIdentification.skip.*). */
 export const skipLabel = (reason: SkipReason) => tr(`skip.${reason}`);
+
+/** What a reason means, for the author ones (translations: authorIdentification.skipHint.*); else ''. */
+export const skipHint = (reason: SkipReason) => (UNKNOWN_REASON[reason] ? tr(`skipHint.${reason}`) : '');
 
 /**
  * Every role this tool knows, including "commentator", which is no longer offered (decided

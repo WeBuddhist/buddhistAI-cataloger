@@ -54,7 +54,10 @@ export default function AdminOverview() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Section title={t('overview.skippedWhy')} tip={t('overview.skippedWhyTip')}>
           <Counts
-            rows={SKIP_KEYS.map((k) => [t(`skip.${k}`), skipped_by_reason[k] ?? 0])}
+            rows={SKIP_KEYS.filter((k) => k !== 'author_unknown' || (skipped_by_reason[k] ?? 0) > 0).map((k) => [
+              t(`skip.${k}`),
+              skipped_by_reason[k] ?? 0,
+            ])}
             empty={t('overview.noneSoFar')}
           />
         </Section>
@@ -81,7 +84,8 @@ export default function AdminOverview() {
   );
 }
 
-const SKIP_KEYS = ['author_unknown', 'text_not_clean', 'text_not_cropped'] as const;
+// author_unknown: answers given before it was split in two; shown only while there are some.
+const SKIP_KEYS = ['author_not_known', 'author_not_found', 'author_unknown', 'text_not_clean', 'text_not_cropped'] as const;
 const DUP_KEYS = ['to_check', 'same', 'different'] as const;
 
 /** Each label with its count and share, as on the Deduplicator's overview. */
