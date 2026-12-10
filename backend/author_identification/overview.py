@@ -157,7 +157,12 @@ def people(db: Session, since: datetime | None = None, until: datetime | None = 
         for r in rows
     ]
     # Busiest first; those who haven't started yet at the end, by name.
-    result.sort(key=lambda p: (-(p.answered + p.skipped + p.in_progress), -(p.last_activity or datetime.min).timestamp(), (p.name or p.email).lower()))
+    # (datetime.min.timestamp() raises, so no activity sorts last with +inf instead.)
+    result.sort(key=lambda p: (
+        -(p.answered + p.skipped + p.in_progress),
+        -p.last_activity.timestamp() if p.last_activity else float("inf"),
+        (p.name or p.email).lower(),
+    ))
     return result
 
 
