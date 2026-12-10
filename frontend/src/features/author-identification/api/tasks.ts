@@ -225,6 +225,18 @@ function bodyOf(answer: AuthorAnswer, editionId: string) {
   return { edition_id: editionId, persons: answer.persons.map(apiPerson), note };
 }
 
+/** Add one visit's active time on a text ("1/5") to mine. `keepalive` lets the request
+ * finish while the page is closing. */
+export async function addActiveTime(taskId: string, seconds: number, keepalive = false) {
+  const [batchId, itemId] = taskId.split('/');
+  await fetchWithAccessToken(`${BASE}/batches/${encodeURIComponent(batchId)}/items/${itemId}/active-time`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ seconds }),
+    keepalive,
+  });
+}
+
 /** Save my answer on a text ("1/5"). Our backend keeps it and sends it to BDRC. */
 export async function saveAnswer(taskId: string, editionId: string, answer: AuthorAnswer): Promise<SavedAnswer> {
   const [batchId, itemId] = taskId.split('/');

@@ -73,6 +73,9 @@ export default function BdrcFrame({
           src={url}
           title={title}
           onLoad={() => setLoadedId(bdrcId)}
+          // Our page cannot see work inside the frame; time on the text counts while it has
+          // focus or the pointer (see useActiveTimer).
+          data-counts-active-time=""
           sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
           className="absolute left-0 top-0 border-0"
           style={

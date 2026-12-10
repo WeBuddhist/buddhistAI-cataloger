@@ -47,6 +47,7 @@ export default function AuthorPanel({
   onShowEvidence,
   onShowVersion,
   onShowVersions,
+  onAnswerSaved,
   onSaved,
   onNext,
 }: Readonly<{
@@ -70,6 +71,8 @@ export default function AuthorPanel({
   onShowEvidence: (evidence: string) => void;
   onShowVersion: (versionId: string) => void;
   onShowVersions: () => void;
+  /** After every answer saved, first or changed (the visit's time then counts). */
+  onAnswerSaved?: () => void;
   /** After a first answer; changing one stays on the text. */
   onSaved: () => void;
   /** To the next text; undefined on the last. */
@@ -147,6 +150,7 @@ export default function AuthorPanel({
       toast.error(t('panel.saveFailed', { error: e instanceof Error ? e.message : t('panel.tryAgain') }), { position: 'top-center' });
       return;
     }
+    onAnswerSaved?.();
     if (saved) {
       onEditingChange(false);
       toast.success(t('panel.changed'), { position: 'top-center' });

@@ -13,7 +13,8 @@ import { decideDuplicate, fetchDuplicates, removeDuplicate, reportDuplicate } fr
 import { fetchNames, fetchPersonImage, fetchPersonRecord, fetchTerms, isTerm, termFallback } from './api/personRecord';
 import { fetchPersonWorks } from './api/personWorks';
 import { searchPersons, suggestNames } from './api/persons';
-import { claimTexts, fetchTask, fetchTasks, saveAnswer } from './api/tasks';
+import { useActiveTimer } from '@/hooks/useActiveTimer';
+import { addActiveTime, claimTexts, fetchTask, fetchTasks, saveAnswer } from './api/tasks';
 import { fetchVersionDetails } from './api/versions';
 import type { AuthorAnswer, AuthorTask, TaskSummary } from './types';
 
@@ -80,6 +81,21 @@ export function useSaveAnswer() {
       saveAnswer(taskId, editionId, answer),
     // Awaited, so the next page opens on the list as it is now.
     onSuccess: () => client.invalidateQueries({ queryKey: keys.tasks }),
+  });
+}
+
+// Time per text, as in the Deduplicator (see the shared hook for what counts). A text that
+// was already answered when the visit began only gets the visit's time if the visit ends
+// with a changed answer (`commit`); rereading it and leaving adds nothing.
+const IDLE_AFTER_MS = 2.5 * 60 * 1000;
+
+export function useTextActiveTime(taskId: string, alreadyAnswered: boolean) {
+  return useActiveTimer({
+    visitKey: taskId,
+    enabled: true,
+    idleAfterMs: IDLE_AFTER_MS,
+    holdUntilCommit: alreadyAnswered,
+    send: addActiveTime,
   });
 }
 

@@ -8,7 +8,7 @@ import AuthorPanel, { type PanelStep } from '../components/AuthorPanel';
 import GuidelinesLink from '../components/GuidelinesLink';
 import SourceViewer, { type SourceTab } from '../components/SourceViewer';
 import TextView from '../components/TextView';
-import { usePrefetchTasks, useTask, useTasks } from '../hooks';
+import { usePrefetchTasks, useTask, useTasks, useTextActiveTime } from '../hooks';
 import type { AuthorTask, TaskSummary } from '../types';
 import { cleanName, nameCandidates } from '../utils';
 import { useT } from '../i18n';
@@ -67,6 +67,7 @@ function WorkspaceView({ task, tasks }: Readonly<{ task: AuthorTask; tasks: Task
   const saved = tasks[index]?.answer ?? null;
   const candidates = useMemo(() => nameCandidates(task.extractedNames), [task.extractedNames]);
   const predicted = candidates[0]?.name ?? '';
+  const { commit: commitActiveTime } = useTextActiveTime(task.id, saved != null);
 
   const [tab, setTab] = useState<SourceTab>('text');
   // Focus mode of the versions: the BDRC page takes all the room on the left.
@@ -196,6 +197,7 @@ function WorkspaceView({ task, tasks }: Readonly<{ task: AuthorTask; tasks: Task
             onShowEvidence={showEvidence}
             onShowVersion={showVersion}
             onShowVersions={() => setTab('versions')}
+            onAnswerSaved={commitActiveTime}
             onSaved={afterFirstAnswer}
             onNext={nextId ? () => goTo(nextId) : undefined}
           />
