@@ -161,6 +161,13 @@ class AnswerOut(BaseModel):
     synced_at: datetime | None
 
 
+class AnswerByOut(AnswerOut):
+    """A saved answer with who gave it, for the admins' history of a text."""
+
+    user_name: str | None = None
+    user_email: str | None = None
+
+
 class ActiveTimeIn(BaseModel):
     # One visit's active time; a long idle tab is not counted by the browser.
     seconds: int = Field(ge=1, le=6 * 3600)
