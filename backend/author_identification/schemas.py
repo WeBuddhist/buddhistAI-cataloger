@@ -290,6 +290,44 @@ class PersonProgressOut(BaseModel):
     last_activity: datetime | None
 
 
+class AnnotatorTaskOut(BaseModel):
+    """One text a person was handed or answered, as the admins see it."""
+
+    batch_id: str
+    item_id: int
+    edition_id: str | None
+    # in_progress: handed to them, no answer from them yet; answered: they gave persons;
+    # skipped: their answer was "I don't know" or a rejected text.
+    status: Literal["in_progress", "answered", "skipped"]
+    # When it was handed to them and when they finished it; null if it was never handed to
+    # them (an admin answering a text held by someone else).
+    assigned_at: datetime | None
+    completed_at: datetime | None
+    # Their newest answer on the text, or null while in progress.
+    answer: AnswerOut | None
+    # Someone else answered the text after them: their answer is no longer the text's.
+    replaced: bool
+    # Their time on the text, in seconds.
+    seconds: int
+    # The newest of: handed out, answered, time on it.
+    last_activity: datetime | None
+    # BDRC's item (title, edition, ...); null when BDRC no longer lists it or can't be reached.
+    item: dict | None
+
+
+class AnnotatorTasksOut(BaseModel):
+    """A person's texts, the most recent first."""
+
+    user_id: str
+    name: str | None
+    email: str
+    picture: str | None
+    role: str
+    tasks: list[AnnotatorTaskOut]
+    # Why the texts come without BDRC's items, when BDRC can't be reached.
+    bdrc_error: str | None = None
+
+
 class OverviewOut(BaseModel):
     # Oldest first. Empty, with the reason in batch_error, when BDRC can't be reached.
     batches: list[BatchProgressOut]

@@ -28,6 +28,7 @@ from author_identification.deps import (
 )
 from author_identification.schemas import (
     ActiveTimeIn,
+    AnnotatorTasksOut,
     AnswerIn,
     AnswerOut,
     ClaimOut,
@@ -248,6 +249,17 @@ def admin_annotators(
 ):
     """Each person's work, the busiest first; with a period, only the work done in it."""
     return overview.people(db, _utc(since), _utc(until))
+
+
+@router.get("/admin/annotators/{user_id}/tasks", response_model=AnnotatorTasksOut,
+            dependencies=[Depends(require_author_identification_admin)])
+def admin_annotator_tasks(user_id: str, db: Session = Depends(get_db)):
+    """One person's texts, the most recent first: each with its status (in progress,
+    answered, skipped), their answer, their time on it and BDRC's item."""
+    person = db.get(User, user_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="No such user.")
+    return overview.person_tasks(db, person)
 
 
 @router.get("/admin/sync", response_model=SyncHealthOut,

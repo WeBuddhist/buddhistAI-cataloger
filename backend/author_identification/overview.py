@@ -5,17 +5,29 @@ import logging
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, tuple_
 from sqlalchemy.orm import Session
 
-from author_identification import client
+from author_identification import client, work
+from author_identification import repository as repo
 from author_identification.client import EditionsApiError
 from author_identification.deps import AUTHOR_IDENTIFICATION_PERMISSION, author_identification_role
-from author_identification.models import AuthorAssignment, AuthorDuplicateReport
-from author_identification.schemas import BatchProgressOut, OverviewOut, PersonProgressOut, WorkTotalsOut
+from author_identification.models import AuthorActiveTime, AuthorAnswer, AuthorAssignment, AuthorDuplicateReport
+from author_identification.schemas import (
+    AnnotatorTaskOut,
+    AnnotatorTasksOut,
+    AnswerOut,
+    BatchProgressOut,
+    OverviewOut,
+    PersonProgressOut,
+    WorkTotalsOut,
+)
 from user.models.user import User
 
 logger = logging.getLogger(__name__)
+
+# A text: BDRC's batch and item ids.
+Key = tuple[str, int]
 
 # BDRC statuses of a text that has an answer there.
 _DONE_AT_BDRC = ("annotated", "reviewed")
@@ -164,6 +176,87 @@ def people(db: Session, since: datetime | None = None, until: datetime | None = 
         (p.name or p.email).lower(),
     ))
     return result
+
+
+def _status(answer: AuthorAnswer | None) -> str:
+    if answer is None:
+        return "in_progress"
+    return "skipped" if answer.text_rejected or answer.person_answer == "unknown" else "answered"
+
+
+def _own_answers(db: Session, user_id: str) -> dict[Key, AuthorAnswer]:
+    """This person's newest answer on each text they answered."""
+    mine: dict[Key, AuthorAnswer] = {}
+    for a in db.scalars(select(AuthorAnswer).where(AuthorAnswer.user_id == user_id).order_by(*repo.NEWEST_FIRST)):
+        mine.setdefault((a.batch_id, a.item_id), a)
+    return mine
+
+
+def _answered_by(db: Session, keys: list[Key]) -> dict[Key, str]:
+    """Who gave each text's current (newest) answer."""
+    by: dict[Key, str] = {}
+    if keys:
+        for batch_id, item_id, user_id in db.execute(
+            select(AuthorAnswer.batch_id, AuthorAnswer.item_id, AuthorAnswer.user_id)
+            .where(tuple_(AuthorAnswer.batch_id, AuthorAnswer.item_id).in_(keys))
+            .order_by(*repo.NEWEST_FIRST)
+        ).all():
+            by.setdefault((batch_id, item_id), user_id)
+    return by
+
+
+def _time_on(db: Session, user_id: str) -> dict[Key, AuthorActiveTime]:
+    rows = db.scalars(select(AuthorActiveTime).where(AuthorActiveTime.user_id == user_id))
+    return {(t.batch_id, t.item_id): t for t in rows}
+
+
+def _bdrc_items(batch_ids: set[str]) -> tuple[dict[str, dict[int, dict[str, Any]]], str | None]:
+    """BDRC's items of these batches, by item id; when BDRC can't be reached, none and why."""
+    try:
+        return {b: {row["item_id"]: row for row in work.batch_items(b)} for b in batch_ids}, None
+    except EditionsApiError as exc:
+        logger.warning("author identification annotator tasks: items from BDRC failed: %s", exc)
+        return {}, str(exc)
+
+
+def person_tasks(db: Session, user: User) -> AnnotatorTasksOut:
+    """Every text handed to this person or answered by them, the most recent first, with
+    their newest answer, their time on it, and BDRC's item (one BDRC listing per batch)."""
+    assigned = {(a.batch_id, a.item_id): a for a in repo.user_assignments(db, user.id)}
+    mine = _own_answers(db, user.id)
+    keys = set(assigned) | set(mine)
+    answered_by = _answered_by(db, list(mine))
+    time_on = _time_on(db, user.id)
+    items, bdrc_error = _bdrc_items({b for b, _ in keys})
+
+    tasks = []
+    for key in keys:
+        a, answer, spent_on = assigned.get(key), mine.get(key), time_on.get(key)
+        item = items.get(key[0], {}).get(key[1])
+        times = [t for t in (a and a.assigned_at, answer and answer.decided_at, spent_on and spent_on.updated_at) if t]
+        tasks.append(AnnotatorTaskOut(
+            batch_id=key[0],
+            item_id=key[1],
+            edition_id=(a and a.edition_id) or (answer and answer.edition_id) or (item or {}).get("edition_id"),
+            status=_status(answer),
+            assigned_at=a.assigned_at if a else None,
+            completed_at=a.completed_at if a else None,
+            answer=AnswerOut.model_validate(answer) if answer else None,
+            replaced=answer is not None and answered_by.get(key) != user.id,
+            seconds=spent_on.seconds if spent_on else 0,
+            last_activity=max(times) if times else None,
+            item=item,
+        ))
+    tasks.sort(key=lambda t: (t.last_activity or datetime.min, t.batch_id, t.item_id), reverse=True)
+    return AnnotatorTasksOut(
+        user_id=user.id,
+        name=user.name,
+        email=user.email,
+        picture=user.picture,
+        role=author_identification_role(user),
+        tasks=tasks,
+        bdrc_error=bdrc_error,
+    )
 
 
 def overview(db: Session) -> OverviewOut:
