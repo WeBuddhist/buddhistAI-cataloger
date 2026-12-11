@@ -8,7 +8,7 @@ import {
   useQueryClient,
   keepPreviousData,
 } from '@tanstack/react-query';
-import { fetchAnnotators, fetchOverview, type Period } from './api/admin';
+import { fetchAnnotatorTasks, fetchAnnotators, fetchOverview, type Period } from './api/admin';
 import { decideDuplicate, fetchDuplicates, removeDuplicate, reportDuplicate } from './api/duplicates';
 import { fetchNames, fetchPersonImage, fetchPersonRecord, fetchTerms, isTerm, termFallback } from './api/personRecord';
 import { fetchPersonWorks } from './api/personWorks';
@@ -25,6 +25,7 @@ const keys = {
   duplicates: [...root, 'duplicates'] as const,
   overview: [...root, 'admin', 'overview'] as const,
   annotators: (period: Period) => [...root, 'admin', 'annotators', period] as const,
+  annotatorTasks: (userId: string) => [...root, 'admin', 'annotator-tasks', userId] as const,
   task: (id: string) => [...root, 'task', id] as const,
   versionDetails: (id: string) => [...root, 'version-details', id] as const,
   person: (id: string) => [...root, 'person', id] as const,
@@ -135,6 +136,10 @@ export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: fe
 /** Each person's work in the period; refreshed every minute while open. */
 export const useAnnotators = (period: Period) =>
   useQuery({ queryKey: keys.annotators(period), queryFn: () => fetchAnnotators(period), refetchInterval: 60_000, placeholderData: keepPreviousData });
+
+/** One person's texts; refreshed every minute while open. */
+export const useAnnotatorTasks = (userId: string) =>
+  useQuery({ queryKey: keys.annotatorTasks(userId), queryFn: () => fetchAnnotatorTasks(userId), refetchInterval: 60_000, enabled: !!userId });
 
 export const useDuplicates = () => useQuery({ queryKey: keys.duplicates, queryFn: fetchDuplicates });
 

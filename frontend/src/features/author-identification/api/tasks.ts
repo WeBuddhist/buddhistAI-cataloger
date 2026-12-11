@@ -16,7 +16,7 @@ interface ApiPerson {
   evidence?: { names?: { name: string; witnesses?: string[] }[] } | null;
 }
 
-interface ApiItem {
+export interface ApiItem {
   item_id: number;
   edition_id: string;
   edition: { title_bo: string | null; n_witnesses: number; persons?: ApiPerson[] } | null;
@@ -78,7 +78,7 @@ function namesOf(persons: ApiPerson[] = [], fallback: string[] = []): ExtractedN
 }
 
 /** Some titles come in Wylie; BDRC's site shows them in Tibetan script, and so do we. */
-function tibetan(text: string | null | undefined): string | null {
+export function tibetan(text: string | null | undefined): string | null {
   if (!text) return null;
   return hasTibetan(text) ? text : wylieToTibetan(text);
 }
@@ -176,7 +176,7 @@ interface ApiAnswerPerson {
 }
 
 /** An answer as our backend saved it. */
-interface ApiAnswer {
+export interface ApiAnswer {
   person_answer: 'bdrc' | 'not_in_bdrc' | 'unknown' | null;
   persons: ApiAnswerPerson[];
   confidence: number | null;
@@ -196,7 +196,7 @@ const personOf = (p: ApiAnswerPerson, fallback: number | null): AnswerPerson => 
 };
 
 /** Back to the form's shape; null for an answer this tool does not know how to show. */
-function savedOf(a: ApiAnswer | null | undefined): SavedAnswer | null {
+export function savedOf(a: ApiAnswer | null | undefined): SavedAnswer | null {
   if (!a) return null;
   const base = { note: a.note ?? '', savedAt: a.decided_at.endsWith('Z') ? a.decided_at : `${a.decided_at}Z` };
   if (a.text_rejected) return isSkipReason(a.reject_reason) ? { ...base, kind: 'skipped', reason: a.reject_reason } : null;
