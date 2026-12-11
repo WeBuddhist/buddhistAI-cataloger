@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { toast } from 'sonner';
@@ -9,11 +9,29 @@ import GuidelinesLink from '../components/GuidelinesLink';
 import SourceViewer, { type SourceTab } from '../components/SourceViewer';
 import TextView from '../components/TextView';
 import { usePrefetchTasks, useTask, useTasks, useTextActiveTime } from '../hooks';
-import type { AuthorTask, TaskSummary } from '../types';
+import type { AuthorTask, SavedAnswer } from '../types';
 import { cleanName, nameCandidates } from '../utils';
 import { useT } from '../i18n';
 
 const ROOT = '/author-identification';
+
+/** Where a text is worked on from: the texts around it, its answer, and where to go back to. */
+export interface WorkspaceContext {
+  /** The texts Previous / Next go through, in order; this one among them. */
+  ids: string[];
+  /** The text's current answer, or null. */
+  saved: SavedAnswer | null;
+  hrefOf: (id: string) => string;
+  /** Kept when going to the previous or next text (the list it was opened from). */
+  navState?: unknown;
+  back: { to: string; label: string };
+  /** After the first answer on the text; without it, the text stays open with its answer. */
+  onFirstSave?: () => void;
+  /** Time on the text counts as the annotator's (not when an admin corrects it). */
+  countTime: boolean;
+  /** Shown above the text (an admin's view of the answers saved on it). */
+  above?: ReactNode;
+}
 
 export default function Workspace() {
   return (
@@ -26,6 +44,7 @@ export default function Workspace() {
 function TextPage() {
   // A text is a BDRC batch item: /author-identification/<batch>/<item>.
   const t = useT();
+  const navigate = useNavigate();
   const { batchId = '', itemId = '' } = useParams<{ batchId: string; itemId: string }>();
   const textId = `${batchId}/${itemId}`;
   const tasks = useTasks();
@@ -56,18 +75,44 @@ function TextPage() {
     );
   }
 
+  const list = tasks.data;
+  const index = list.findIndex((x) => x.id === textId);
+  // On to the next text without an answer, from here and then from the top; the list when
+  // that was the last one.
+  const afterFirstAnswer = () => {
+    const open = [...list.slice(index + 1), ...list.slice(0, index)].find((x) => !x.answer && !x.completed);
+    void navigate(open ? `${ROOT}/${open.id}` : ROOT);
+    toast.success(t(open ? 'workspace.saved' : 'workspace.savedLast'), {
+      // Not at the bottom right, where it would cover Submit on the next text.
+      position: 'top-center',
+    });
+  };
+
   // Keyed so another text starts from fresh state.
-  return <WorkspaceView key={task.data.id} task={task.data} tasks={tasks.data} />;
+  return (
+    <WorkspaceView
+      key={task.data.id}
+      task={task.data}
+      context={{
+        ids: list.map((x) => x.id),
+        saved: list[index]?.answer ?? null,
+        hrefOf: (id) => `${ROOT}/${id}`,
+        back: { to: ROOT, label: t('common.myTexts') },
+        onFirstSave: afterFirstAnswer,
+        countTime: true,
+      }}
+    />
+  );
 }
 
-function WorkspaceView({ task, tasks }: Readonly<{ task: AuthorTask; tasks: TaskSummary[] }>) {
+export function WorkspaceView({ task, context }: Readonly<{ task: AuthorTask; context: WorkspaceContext }>) {
   const t = useT();
   const navigate = useNavigate();
-  const index = tasks.findIndex((x) => x.id === task.id);
-  const saved = tasks[index]?.answer ?? null;
+  const { ids, saved } = context;
+  const index = ids.indexOf(task.id);
   const candidates = useMemo(() => nameCandidates(task.extractedNames), [task.extractedNames]);
   const predicted = candidates[0]?.name ?? '';
-  const { commit: commitActiveTime } = useTextActiveTime(task.id, saved != null);
+  const { commit: commitActiveTime } = useTextActiveTime(task.id, saved != null, context.countTime);
 
   const [tab, setTab] = useState<SourceTab>('text');
   // Focus mode of the versions: the BDRC page takes all the room on the left.
@@ -93,9 +138,9 @@ function WorkspaceView({ task, tasks }: Readonly<{ task: AuthorTask; tasks: Task
   const [kind, setKind] = useState<PanelStep>(saved?.kind === 'skipped' ? 'skipped' : 'person');
   const [editing, setEditing] = useState(saved == null);
 
-  const prevId = tasks[index - 1]?.id;
-  const nextId = tasks[index + 1]?.id;
-  const goTo = (id: string) => navigate(`${ROOT}/${id}`);
+  const prevId = index > 0 ? ids[index - 1] : undefined;
+  const nextId = index >= 0 ? ids[index + 1] : undefined;
+  const goTo = (id: string) => navigate(context.hrefOf(id), { state: context.navState });
 
   const search = (name: string) => {
     const clean = cleanName(name);
@@ -115,24 +160,19 @@ function WorkspaceView({ task, tasks }: Readonly<{ task: AuthorTask; tasks: Task
     setFocusEvidence((n) => n + 1);
   };
 
-  // On to the next text without an answer, from here and then from the top; the list when
-  // that was the last one.
-  const afterFirstAnswer = () => {
-    const open = [...tasks.slice(index + 1), ...tasks.slice(0, index)].find((x) => !x.answer && !x.completed);
-    if (open) goTo(open.id);
-    else navigate(ROOT);
-    toast.success(t(open ? 'workspace.saved' : 'workspace.savedLast'), {
-      // Not at the bottom right, where it would cover Submit on the next text.
-      position: 'top-center',
+  const afterFirstAnswer =
+    context.onFirstSave ??
+    (() => {
+      setEditing(false);
+      toast.success(t('panel.saved'), { position: 'top-center' });
     });
-  };
 
   return (
     // 65px: the navigation bar and its border.
     <div className="flex min-h-[calc(100dvh-65px)] flex-col bg-white text-base lg:h-[calc(100dvh-65px)]">
       <header className={focused ? 'hidden' : 'flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-gray-200 px-4 py-2'}>
-        <Link to={ROOT} className="inline-flex shrink-0 items-center gap-1 text-sm text-gray-600 hover:text-gray-900">
-          <ArrowLeft className="h-4 w-4" /> {t('common.myTexts')}
+        <Link to={context.back.to} className="inline-flex shrink-0 items-center gap-1 text-sm text-gray-600 hover:text-gray-900">
+          <ArrowLeft className="h-4 w-4" /> {context.back.label}
         </Link>
         <div className="flex min-w-0 flex-1 basis-64 items-center gap-3">
           <h1 className="truncate font-monlam text-base leading-loose text-gray-900" title={task.title}>
@@ -147,16 +187,17 @@ function WorkspaceView({ task, tasks }: Readonly<{ task: AuthorTask; tasks: Task
           <GuidelinesLink />
           <span className="mx-1 h-5 w-px bg-gray-200" aria-hidden />
           <span className="text-sm tabular-nums text-gray-500">
-            {t('workspace.position', { n: index + 1, total: tasks.length })}
+            {index >= 0 && t('workspace.position', { n: index + 1, total: ids.length })}
           </span>
-          <Button variant="outline" size="icon-sm" aria-label={t('workspace.previous')} title={t('workspace.previous')} className="cursor-pointer bg-white" disabled={!prevId} onClick={() => goTo(prevId)}>
+          <Button variant="outline" size="icon-sm" aria-label={t('workspace.previous')} title={t('workspace.previous')} className="cursor-pointer bg-white" disabled={!prevId} onClick={() => prevId && goTo(prevId)}>
             <ChevronLeft />
           </Button>
-          <Button variant="outline" size="icon-sm" aria-label={t('workspace.next')} title={t('workspace.next')} className="cursor-pointer bg-white" disabled={!nextId} onClick={() => goTo(nextId)}>
+          <Button variant="outline" size="icon-sm" aria-label={t('workspace.next')} title={t('workspace.next')} className="cursor-pointer bg-white" disabled={!nextId} onClick={() => nextId && goTo(nextId)}>
             <ChevronRight />
           </Button>
         </div>
       </header>
+      {!focused && context.above}
 
       <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
         <main className="h-[75dvh] min-h-0 lg:h-auto">
@@ -208,7 +249,7 @@ function WorkspaceView({ task, tasks }: Readonly<{ task: AuthorTask; tasks: Task
 }
 
 /** The page's shape while a text loads (a long text takes a few seconds the first time). */
-function LoadingSkeleton() {
+export function LoadingSkeleton() {
   const t = useT();
   const bar = 'animate-pulse rounded bg-gray-200';
   return (

@@ -21,7 +21,7 @@ from author_identification.models import (
     AuthorDuplicateReport,
 )
 
-_NEWEST_FIRST = (AuthorAnswer.decided_at.desc(), AuthorAnswer.created_at.desc())
+NEWEST_FIRST = (AuthorAnswer.decided_at.desc(), AuthorAnswer.created_at.desc())
 
 
 # --- answers ---------------------------------------------------------------------
@@ -44,7 +44,7 @@ def latest_answer(db: Session, batch_id: str, item_id: int) -> Optional[AuthorAn
     return db.execute(
         select(AuthorAnswer)
         .where(AuthorAnswer.batch_id == batch_id, AuthorAnswer.item_id == item_id)
-        .order_by(*_NEWEST_FIRST)
+        .order_by(*NEWEST_FIRST)
         .limit(1)
     ).scalar_one_or_none()
 
@@ -53,7 +53,7 @@ def answer_history(db: Session, batch_id: str, item_id: int) -> list[AuthorAnswe
     return list(db.execute(
         select(AuthorAnswer)
         .where(AuthorAnswer.batch_id == batch_id, AuthorAnswer.item_id == item_id)
-        .order_by(*_NEWEST_FIRST)
+        .order_by(*NEWEST_FIRST)
     ).scalars().all())
 
 

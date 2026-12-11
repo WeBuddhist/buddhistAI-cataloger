@@ -2326,6 +2326,54 @@
         "perText": "Average per text",
         "perTextTip": "Time divided by texts answered or skipped.",
         "last_activity": "Last activity"
+      },
+      "seeTasks": "See this person’s texts",
+      "clickName": "Click a name to see that person’s texts."
+    },
+    "tasks": {
+      "back": "All annotators",
+      "intro": "Every text handed to this person or answered by them, the most recent first, with their answer and time. Updated every minute.",
+      "loadFailed": "Could not load this person’s texts: {{error}}",
+      "bdrcFailed": "BDRC could not be reached, so titles are missing: {{error}}",
+      "search": "Search by title or ID",
+      "none": "No texts handed out or answered yet.",
+      "noMatch": "No texts match these filters.",
+      "status": {
+        "all": "All",
+        "in_progress": "In progress",
+        "answered": "Answered",
+        "skipped": "Skipped"
+      },
+      "col": {
+        "text": "Text",
+        "status": "Status",
+        "answer": "Their answer",
+        "time": "Time",
+        "given": "Handed out",
+        "lastActivity": "Last activity"
+      },
+      "batchItem": "Batch {{batch}} · item {{item}}",
+      "replaced": "Answered again by someone else since",
+      "notGiven": "Not handed to them",
+      "unreadable": "An answer this page can’t show",
+      "notInBdrc": "not in BDRC",
+      "open": "Open this text",
+      "clickText": "Click a title to open the text, see every answer on it, and change it.",
+      "withCount": "{{label}} ({{n}})",
+      "sure": "sure {{n}}/5"
+    },
+    "adminText": {
+      "back": "Annotators",
+      "history": "Answers on this text",
+      "current": "Current",
+      "none": "No answers yet.",
+      "hint": "As an admin you can change the answer: yours replaces the current one and is sent to BDRC.",
+      "sync": {
+        "pending": "waiting to be sent to BDRC",
+        "running": "being sent to BDRC",
+        "succeeded": "at BDRC",
+        "failed": "BDRC refused it",
+        "superseded": "replaced before it was sent"
       }
     }
   }

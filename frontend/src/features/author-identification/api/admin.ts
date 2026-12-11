@@ -1,5 +1,5 @@
 // The admins' overview: how far each batch is (BDRC's counts and ours), and each person's work.
-import { request } from './tasks';
+import { request, type ApiAnswer, type ApiItem } from './tasks';
 
 export interface BatchProgress {
   batch_id: string;
@@ -55,4 +55,58 @@ export function fetchAnnotators(period: Period) {
   if (period.until) q.set('until', period.until);
   const query = q.toString();
   return request<PersonProgress[]>(`/admin/annotators${query ? `?${query}` : ''}`);
+}
+
+export type TaskStatus = 'in_progress' | 'answered' | 'skipped';
+
+/** A text handed to a person or answered by them. */
+export interface AnnotatorTask {
+  batch_id: string;
+  item_id: number;
+  edition_id: string | null;
+  status: TaskStatus;
+  /** Null when it was never handed to them (an admin answering someone else's text). */
+  assigned_at: string | null;
+  completed_at: string | null;
+  /** Their newest answer; null while in progress. */
+  answer: ApiAnswer | null;
+  /** Someone else answered the text after them. */
+  replaced: boolean;
+  seconds: number;
+  last_activity: string | null;
+  /** BDRC's item; null when BDRC no longer lists it or can't be reached. */
+  item: ApiItem | null;
+}
+
+export interface AnnotatorTasks {
+  user_id: string;
+  name: string | null;
+  email: string;
+  picture: string | null;
+  role: string;
+  /** The most recent first. */
+  tasks: AnnotatorTask[];
+  /** Why the texts come without BDRC's items, when BDRC can't be reached. */
+  bdrc_error: string | null;
+}
+
+/** One person's texts, with their answers and time. */
+export const fetchAnnotatorTasks = (userId: string) =>
+  request<AnnotatorTasks>(`/admin/annotators/${encodeURIComponent(userId)}/tasks`);
+
+/** A saved answer with who gave it and how far it is on its way to BDRC. */
+export interface AnswerBy extends ApiAnswer {
+  id: string;
+  user_id: string;
+  user_name: string | null;
+  user_email: string | null;
+  /** pending / running / succeeded (BDRC has it) / failed (BDRC refused it) / superseded. */
+  sync_state: string;
+  last_error: string | null;
+}
+
+/** Every answer saved on a text ("1/5"), the newest (its current answer) first. */
+export function fetchAnswerHistory(textId: string) {
+  const [batchId, itemId] = textId.split('/');
+  return request<AnswerBy[]>(`/batches/${encodeURIComponent(batchId)}/items/${itemId}/answers`);
 }

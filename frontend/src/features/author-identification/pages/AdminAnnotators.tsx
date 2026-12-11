@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowUp, Loader2, Search } from 'lucide-react';
 import AvatarWrapper from '@/components/AvatarWrapper';
 import { Input } from '@/components/ui/input';
@@ -82,7 +83,7 @@ export default function AdminAnnotators() {
 
   return (
     <div className="space-y-4 py-6">
-      <p className="text-sm text-gray-600">{t('annotators.intro')}</p>
+      <p className="text-sm text-gray-600">{t('annotators.intro')} {t('annotators.clickName')}</p>
 
       <div className="flex flex-wrap items-center gap-3">
         <Segments label={t('annotators.role')} options={ROLES} value={role} onChange={setRole} text={(r) => t(`annotators.roles.${r}`)} />
@@ -154,7 +155,13 @@ function PersonRow({ person: p }: Readonly<{ person: PersonProgress }>) {
         <div className="flex items-center gap-3">
           <div className="shrink-0">{p.picture && <AvatarWrapper src={p.picture} alt={p.name || p.email} />}</div>
           <div className="min-w-0">
-            <div className={`truncate font-medium ${started(p) ? 'text-gray-900' : 'text-gray-500'}`}>{p.name || p.email}</div>
+            <Link
+              to={`/author-identification-admin/annotators/${encodeURIComponent(p.user_id)}`}
+              title={t('annotators.seeTasks')}
+              className={`block truncate font-medium hover:text-blue-700 hover:underline ${started(p) ? 'text-gray-900' : 'text-gray-500'}`}
+            >
+              {p.name || p.email}
+            </Link>
             <div className="truncate text-xs text-gray-500">{t(`roles.${p.role}`)}</div>
           </div>
         </div>
@@ -176,7 +183,7 @@ function PersonRow({ person: p }: Readonly<{ person: PersonProgress }>) {
   );
 }
 
-function Segments<K extends string>({ label, options, value, onChange, text }: Readonly<{
+export function Segments<K extends string>({ label, options, value, onChange, text }: Readonly<{
   label: string;
   options: K[];
   value: K;

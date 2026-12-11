@@ -28,6 +28,8 @@ from author_identification.deps import (
 )
 from author_identification.schemas import (
     ActiveTimeIn,
+    AnnotatorTasksOut,
+    AnswerByOut,
     AnswerIn,
     AnswerOut,
     ClaimOut,
@@ -211,6 +213,22 @@ def current_answer(batch_id: str = Path(pattern=_ID), item_id: int = Path(ge=1),
     return repo.latest_answer(db, batch_id, item_id)
 
 
+@router.get("/batches/{batch_id}/items/{item_id}/answers", response_model=list[AnswerByOut],
+            dependencies=[Depends(require_author_identification_admin)])
+def answer_history(batch_id: str = Path(pattern=_ID), item_id: int = Path(ge=1), db: Session = Depends(get_db)):
+    """Every answer saved on the text, the newest (its current answer) first, each with who
+    gave it: what an admin sees before correcting it."""
+    answers = repo.answer_history(db, batch_id, item_id)
+    users = {u.id: u for u in db.query(User).filter(User.id.in_({a.user_id for a in answers})).all()} if answers else {}
+    out = []
+    for a in answers:
+        row = AnswerByOut.model_validate(a)
+        if a.user_id in users:
+            row.user_name, row.user_email = users[a.user_id].name, users[a.user_id].email
+        out.append(row)
+    return out
+
+
 @router.post("/batches/{batch_id}/items/{item_id}/active-time", status_code=204)
 def add_active_time(
     body: ActiveTimeIn,
@@ -248,6 +266,17 @@ def admin_annotators(
 ):
     """Each person's work, the busiest first; with a period, only the work done in it."""
     return overview.people(db, _utc(since), _utc(until))
+
+
+@router.get("/admin/annotators/{user_id}/tasks", response_model=AnnotatorTasksOut,
+            dependencies=[Depends(require_author_identification_admin)])
+def admin_annotator_tasks(user_id: str, db: Session = Depends(get_db)):
+    """One person's texts, the most recent first: each with its status (in progress,
+    answered, skipped), their answer, their time on it and BDRC's item."""
+    person = db.get(User, user_id)
+    if person is None:
+        raise HTTPException(status_code=404, detail="No such user.")
+    return overview.person_tasks(db, person)
 
 
 @router.get("/admin/sync", response_model=SyncHealthOut,

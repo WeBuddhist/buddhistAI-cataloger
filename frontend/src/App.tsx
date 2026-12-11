@@ -53,6 +53,8 @@ const AuthorIdentificationGuidelinesLazy = lazy(() => import('@/features/author-
 const AuthorIdentificationAdminLayoutLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminLayout })));
 const AuthorIdentificationAdminOverviewLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminOverview })));
 const AuthorIdentificationAdminAnnotatorsLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminAnnotators })));
+const AuthorIdentificationAdminAnnotatorTasksLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminAnnotatorTasks })));
+const AuthorIdentificationAdminTextLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminText })));
 const AuthorIdentificationAdminUsersLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminUsers })));
 const AuthorIdentificationAdminDuplicatesLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminDuplicates })));
 const OutlinerWorkspaceLazy = lazy(() => import('@/features/outliner').then((m) => ({ default: m.Workspace })));
@@ -251,6 +253,19 @@ function App() {
               <AuthorIdentificationAdminLayoutLazy>
                 <AuthorIdentificationAdminAnnotatorsLazy />
               </AuthorIdentificationAdminLayoutLazy>
+            </ProtectedRoute>
+          } />
+          <Route path="/author-identification-admin/annotators/:userId" element={
+            <ProtectedRoute>
+              <AuthorIdentificationAdminLayoutLazy>
+                <AuthorIdentificationAdminAnnotatorTasksLazy />
+              </AuthorIdentificationAdminLayoutLazy>
+            </ProtectedRoute>
+          } />
+          {/* Full screen, as the answer screen it is; not inside the admin tabs. */}
+          <Route path="/author-identification-admin/texts/:batchId/:itemId" element={
+            <ProtectedRoute>
+              <AuthorIdentificationAdminTextLazy />
             </ProtectedRoute>
           } />
           <Route path="/author-identification-admin/users" element={

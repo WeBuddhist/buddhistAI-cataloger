@@ -19,7 +19,7 @@ CLAIM_SIZE = 5
 MAX_CLAIM_SIZE = 50
 
 
-def _batch_items(batch_id: str, status: str | None = None) -> list[dict[str, Any]]:
+def batch_items(batch_id: str, status: str | None = None) -> list[dict[str, Any]]:
     """Every item of a BDRC batch (in batch order), optionally of one status."""
     items: list[dict[str, Any]] = []
     offset = 0
@@ -50,7 +50,7 @@ def my_texts(db: Session, user: User) -> list[dict[str, Any]]:
     mine = repo.user_assignments(db, user.id)
     by_batch: dict[str, dict[int, dict[str, Any]]] = {}
     for batch_id in {a.batch_id for a in mine}:
-        by_batch[batch_id] = {row["item_id"]: row for row in _batch_items(batch_id)}
+        by_batch[batch_id] = {row["item_id"]: row for row in batch_items(batch_id)}
     return [_view(db, a, by_batch.get(a.batch_id, {}).get(a.item_id)) for a in mine]
 
 
@@ -64,7 +64,7 @@ def claim(db: Session, user: User, size: int = CLAIM_SIZE) -> int:
     batch_id = AUTHOR_IDENTIFICATION_BATCH_ID
     # Open at BDRC = no answer there yet. Texts handed out here but not answered (or not
     # yet sent) are still open there, so our own table is checked too.
-    rows = _batch_items(batch_id, status="open")
+    rows = batch_items(batch_id, status="open")
     taken = repo.assigned_item_ids(db, batch_id, [r["item_id"] for r in rows])
     claimed = 0
     for row in rows:
