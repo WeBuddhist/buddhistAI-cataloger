@@ -93,3 +93,20 @@ export interface AnnotatorTasks {
 /** One person's texts, with their answers and time. */
 export const fetchAnnotatorTasks = (userId: string) =>
   request<AnnotatorTasks>(`/admin/annotators/${encodeURIComponent(userId)}/tasks`);
+
+/** A saved answer with who gave it and how far it is on its way to BDRC. */
+export interface AnswerBy extends ApiAnswer {
+  id: string;
+  user_id: string;
+  user_name: string | null;
+  user_email: string | null;
+  /** pending / running / succeeded (BDRC has it) / failed (BDRC refused it) / superseded. */
+  sync_state: string;
+  last_error: string | null;
+}
+
+/** Every answer saved on a text ("1/5"), the newest (its current answer) first. */
+export function fetchAnswerHistory(textId: string) {
+  const [batchId, itemId] = textId.split('/');
+  return request<AnswerBy[]>(`/batches/${encodeURIComponent(batchId)}/items/${itemId}/answers`);
+}

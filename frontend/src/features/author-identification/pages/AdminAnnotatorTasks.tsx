@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Search } from 'lucide-react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Loader2, Search } from 'lucide-react';
 import AvatarWrapper from '@/components/AvatarWrapper';
 import { Input } from '@/components/ui/input';
 import type { AnnotatorTask, TaskStatus } from '../api/admin';
-import { savedOf, tibetan } from '../api/tasks';
+import { savedOf, tibetan, type ApiAnswer } from '../api/tasks';
 import { roleLabel, skipLabel } from '../guidelines';
 import { useAnnotatorTasks } from '../hooks';
 import { useT } from '../i18n';
 import { bdrcPage, FIELD } from '../utils';
-import { spent, utc } from './adminFormat';
+import { adminTextPath, type FromList, spent, utc } from './adminFormat';
 import { Segments } from './AdminAnnotators';
 
 type Filter = 'all' | TaskStatus;
@@ -37,6 +37,7 @@ export default function AdminAnnotatorTasks() {
   const data = useAnnotatorTasks(userId);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
+  const location = useLocation();
 
   const tasks = data.data?.tasks;
   const counts = useMemo(() => {
@@ -83,7 +84,7 @@ export default function AdminAnnotatorTasks() {
               </p>
             </div>
           </div>
-          <p className="text-sm text-gray-600">{t('tasks.intro')}</p>
+          <p className="text-sm text-gray-600">{t('tasks.intro')} {t('tasks.clickText')}</p>
           {data.data.bdrc_error && (
             <p className="rounded-md bg-amber-50 px-4 py-2.5 text-sm text-amber-900">{t('tasks.bdrcFailed', { error: data.data.bdrc_error })}</p>
           )}
@@ -118,17 +119,28 @@ export default function AdminAnnotatorTasks() {
                   <th className={`${TH} text-right`}>{t('tasks.col.time')}</th>
                   <th className={TH}>{t('tasks.col.given')}</th>
                   <th className={TH}>{t('tasks.col.lastActivity')}</th>
+                  <th className="w-10" aria-hidden />
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {rows.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
+                    <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
                       {counts.all === 0 ? t('tasks.none') : t('tasks.noMatch')}
                     </td>
                   </tr>
                 ) : (
-                  rows.map((task) => <TaskRow key={`${task.batch_id}/${task.item_id}`} task={task} />)
+                  rows.map((task) => (
+                    <TaskRow
+                      key={`${task.batch_id}/${task.item_id}`}
+                      task={task}
+                      // Previous / Next on the text go through this list, as filtered.
+                      from={{
+                        ids: rows.map((r) => `${r.batch_id}/${r.item_id}`),
+                        back: { to: location.pathname, label: data.data.name || data.data.email },
+                      }}
+                    />
+                  ))
                 )}
               </tbody>
             </table>
@@ -139,12 +151,23 @@ export default function AdminAnnotatorTasks() {
   );
 }
 
-function TaskRow({ task }: Readonly<{ task: AnnotatorTask }>) {
+function TaskRow({ task, from }: Readonly<{ task: AnnotatorTask; from: FromList }>) {
   const t = useT();
+  const navigate = useNavigate();
+  const to = adminTextPath(`${task.batch_id}/${task.item_id}`);
+  // The whole row opens the text, as in the Deduplicator; the title stays a link for the keyboard.
   return (
-    <tr>
+    <tr className="cursor-pointer hover:bg-gray-50" onClick={() => void navigate(to, { state: from })}>
       <td className={`${TD} max-w-sm`}>
-        <div className="font-medium text-gray-900">{titleOf(task)}</div>
+        <Link
+          to={to}
+          state={from}
+          onClick={(e) => e.stopPropagation()}
+          title={t('tasks.open')}
+          className="font-medium text-gray-900 hover:text-blue-700 hover:underline"
+        >
+          {titleOf(task)}
+        </Link>
         <div className="mt-0.5 text-xs text-gray-500 tabular-nums">
           {t('tasks.batchItem', { batch: task.batch_id, item: task.item_id })}
           {task.edition_id && ` · ${task.edition_id}`}
@@ -158,22 +181,24 @@ function TaskRow({ task }: Readonly<{ task: AnnotatorTask }>) {
         {!task.assigned_at && <div className="mt-1 text-xs text-gray-500">{t('tasks.notGiven')}</div>}
       </td>
       <td className={TD}>
-        <Answer task={task} />
+        {task.answer ? <AnswerSummary answer={task.answer} /> : <span className="text-gray-400">–</span>}
       </td>
       <td className={`${TD} whitespace-nowrap text-right tabular-nums text-gray-700`}>
         {task.seconds ? spent(Math.max(1, Math.round(task.seconds / 60))) : '–'}
       </td>
       <td className={`${TD} whitespace-nowrap text-gray-600`}>{when(task.assigned_at)}</td>
       <td className={`${TD} whitespace-nowrap text-gray-600`}>{when(task.last_activity)}</td>
+      <td className={`${TD} pr-4`}>
+        <ArrowRight className="h-4 w-4 text-blue-700" aria-label={t('tasks.open')} />
+      </td>
     </tr>
   );
 }
 
-/** Their answer as they gave it: the persons in their roles, or why they skipped it. */
-function Answer({ task }: Readonly<{ task: AnnotatorTask }>) {
+/** An answer as it was given: the persons in their roles, or why the text was skipped. */
+export function AnswerSummary({ answer: given }: Readonly<{ answer: ApiAnswer }>) {
   const t = useT();
-  const answer = savedOf(task.answer);
-  if (!task.answer) return <span className="text-gray-400">–</span>;
+  const answer = savedOf(given);
   if (!answer) return <span className="text-gray-500">{t('tasks.unreadable')}</span>;
   return (
     <div className="space-y-1">
@@ -184,7 +209,7 @@ function Answer({ task }: Readonly<{ task: AnnotatorTask }>) {
           {answer.persons.map((p) => (
             <li key={`${p.inBdrc ? p.personId : p.name}|${p.role}|${p.roleOther ?? ''}`} className="text-gray-900">
               {p.inBdrc ? (
-                <a href={bdrcPage(p.personId)} target="_blank" rel="noreferrer" className="font-medium hover:text-blue-700 hover:underline">
+                <a href={bdrcPage(p.personId)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium hover:text-blue-700 hover:underline">
                   {p.name}
                 </a>
               ) : (

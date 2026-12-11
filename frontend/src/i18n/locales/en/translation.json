@@ -2357,8 +2357,24 @@
       "notGiven": "Not handed to them",
       "unreadable": "An answer this page can’t show",
       "notInBdrc": "not in BDRC",
+      "open": "Open this text",
+      "clickText": "Click a title to open the text, see every answer on it, and change it.",
       "withCount": "{{label}} ({{n}})",
       "sure": "sure {{n}}/5"
+    },
+    "adminText": {
+      "back": "Annotators",
+      "history": "Answers on this text",
+      "current": "Current",
+      "none": "No answers yet.",
+      "hint": "As an admin you can change the answer: yours replaces the current one and is sent to BDRC.",
+      "sync": {
+        "pending": "waiting to be sent to BDRC",
+        "running": "being sent to BDRC",
+        "succeeded": "at BDRC",
+        "failed": "BDRC refused it",
+        "superseded": "replaced before it was sent"
+      }
     }
   }
 }

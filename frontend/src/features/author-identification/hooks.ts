@@ -8,7 +8,7 @@ import {
   useQueryClient,
   keepPreviousData,
 } from '@tanstack/react-query';
-import { fetchAnnotatorTasks, fetchAnnotators, fetchOverview, type Period } from './api/admin';
+import { fetchAnnotatorTasks, fetchAnnotators, fetchAnswerHistory, fetchOverview, type Period } from './api/admin';
 import { decideDuplicate, fetchDuplicates, removeDuplicate, reportDuplicate } from './api/duplicates';
 import { fetchNames, fetchPersonImage, fetchPersonRecord, fetchTerms, isTerm, termFallback } from './api/personRecord';
 import { fetchPersonWorks } from './api/personWorks';
@@ -26,6 +26,8 @@ const keys = {
   overview: [...root, 'admin', 'overview'] as const,
   annotators: (period: Period) => [...root, 'admin', 'annotators', period] as const,
   annotatorTasks: (userId: string) => [...root, 'admin', 'annotator-tasks', userId] as const,
+  answerHistory: (id: string) => [...root, 'admin', 'answer-history', id] as const,
+  admin: [...root, 'admin'] as const,
   task: (id: string) => [...root, 'task', id] as const,
   versionDetails: (id: string) => [...root, 'version-details', id] as const,
   person: (id: string) => [...root, 'person', id] as const,
@@ -80,8 +82,10 @@ export function useSaveAnswer() {
   return useMutation({
     mutationFn: ({ taskId, editionId, answer }: { taskId: string; editionId: string; answer: AuthorAnswer }) =>
       saveAnswer(taskId, editionId, answer),
-    // Awaited, so the next page opens on the list as it is now.
-    onSuccess: () => client.invalidateQueries({ queryKey: keys.tasks }),
+    // Awaited, so the next page opens on the list as it is now; the admin pages (a text's
+    // answers, a person's texts) show the new answer too.
+    onSuccess: () =>
+      Promise.all([client.invalidateQueries({ queryKey: keys.tasks }), client.invalidateQueries({ queryKey: keys.admin })]),
   });
 }
 
@@ -90,10 +94,10 @@ export function useSaveAnswer() {
 // with a changed answer (`commit`); rereading it and leaving adds nothing.
 const IDLE_AFTER_MS = 2.5 * 60 * 1000;
 
-export function useTextActiveTime(taskId: string, alreadyAnswered: boolean) {
+export function useTextActiveTime(taskId: string, alreadyAnswered: boolean, enabled = true) {
   return useActiveTimer({
     visitKey: taskId,
-    enabled: true,
+    enabled,
     idleAfterMs: IDLE_AFTER_MS,
     holdUntilCommit: alreadyAnswered,
     send: addActiveTime,
@@ -140,6 +144,10 @@ export const useAnnotators = (period: Period) =>
 /** One person's texts; refreshed every minute while open. */
 export const useAnnotatorTasks = (userId: string) =>
   useQuery({ queryKey: keys.annotatorTasks(userId), queryFn: () => fetchAnnotatorTasks(userId), refetchInterval: 60_000, enabled: !!userId });
+
+/** Every answer saved on a text, with who gave it (admins). */
+export const useAnswerHistory = (textId: string, enabled = true) =>
+  useQuery({ queryKey: keys.answerHistory(textId), queryFn: () => fetchAnswerHistory(textId), enabled });
 
 export const useDuplicates = () => useQuery({ queryKey: keys.duplicates, queryFn: fetchDuplicates });
 
