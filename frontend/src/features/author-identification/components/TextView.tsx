@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, Search } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpToLine, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cleanName, hasTibetan } from '../utils';
 import { useT } from '../i18n';
@@ -46,8 +46,34 @@ export default function TextView({
     return () => document.removeEventListener('selectionchange', onSelect);
   }, []);
 
+  // Which half of the text the reader is in: the jump button goes the other way.
+  // 'none' when the text fits without scrolling, so there is nowhere to jump.
+  const [half, setHalf] = useState<'none' | 'top' | 'bottom'>('none');
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => {
+      const max = el.scrollHeight - el.clientHeight;
+      if (max <= 1) setHalf('none');
+      else setHalf(el.scrollTop > max / 2 ? 'bottom' : 'top');
+    };
+    update();
+    el.addEventListener('scroll', update, { passive: true });
+    // A new text or a resized window changes how far there is to scroll.
+    const resize = new ResizeObserver(update);
+    resize.observe(el);
+    if (textRef.current) resize.observe(textRef.current);
+    return () => {
+      el.removeEventListener('scroll', update);
+      resize.disconnect();
+    };
+  }, []);
+
   const at = evidence ? content.indexOf(evidence) : -1;
-  const toEnd = () => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+  const jump = () => {
+    const el = scrollRef.current;
+    el?.scrollTo({ top: half === 'bottom' ? 0 : el.scrollHeight, behavior: 'smooth' });
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
@@ -65,13 +91,23 @@ export default function TextView({
         ) : (
           <span>{t('textView.selectHint')}</span>
         )}
-        <button
-          type="button"
-          onClick={toEnd}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1 font-medium text-blue-600 underline-offset-2 hover:text-blue-800 hover:underline"
-        >
-          <ArrowDownToLine className="h-3.5 w-3.5" /> {t('textView.toEnd')}
-        </button>
+        {half !== 'none' && (
+          <button
+            type="button"
+            onClick={jump}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 font-medium text-blue-600 underline-offset-2 hover:text-blue-800 hover:underline"
+          >
+            {half === 'bottom' ? (
+              <>
+                <ArrowUpToLine className="h-3.5 w-3.5" /> {t('textView.toTop')}
+              </>
+            ) : (
+              <>
+                <ArrowDownToLine className="h-3.5 w-3.5" /> {t('textView.toEnd')}
+              </>
+            )}
+          </button>
+        )}
       </div>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
         <div ref={textRef} lang="bo" className="mx-auto max-w-3xl whitespace-pre-wrap break-words font-monlam text-base leading-[2.1] text-gray-900 xl:text-lg xl:leading-[2.2]">

@@ -2240,7 +2240,8 @@
     "textView": {
       "search": "Search",
       "selectHint": "Select a name in the text to search for it",
-      "toEnd": "Go to end"
+      "toEnd": "Go to end",
+      "toTop": "Go to top"
     },
     "users": {
       "admins": "Admins",
