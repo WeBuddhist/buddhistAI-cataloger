@@ -2238,8 +2238,13 @@
       "whereToLook": "Where to look"
     },
     "textView": {
-      "search": "Search",
-      "selectHint": "Select a name in the text to search for it",
+      "clearFind": "Clear",
+      "find": "Find in text",
+      "nextMatch": "Next",
+      "notFound": "Not found",
+      "previousMatch": "Previous",
+      "search": "Search BDRC",
+      "selectHint": "Select a name in the text to search BDRC for it",
       "toEnd": "Go to end",
       "toTop": "Go to top"
     },
