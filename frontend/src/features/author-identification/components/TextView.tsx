@@ -248,11 +248,8 @@ export default function TextView({
                   key={start}
                   ref={ref}
                   data-match={match}
-                  className={
-                    isCurrent
-                      ? 'rounded-sm bg-orange-400 text-gray-900 outline outline-2 outline-orange-500'
-                      : 'rounded-sm bg-sky-200 text-gray-900'
-                  }
+                  // One color family, the current match darker; yellow stays the evidence's own.
+                  className={`rounded-sm text-gray-900 ${isCurrent ? 'bg-sky-300' : 'bg-sky-100'}`}
                 >
                   {text}
                 </mark>
