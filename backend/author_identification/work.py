@@ -10,7 +10,6 @@ from sqlalchemy.orm import Session
 from author_identification import client
 from author_identification import repository as repo
 from author_identification.models import AuthorAssignment
-from core.config import AUTHOR_IDENTIFICATION_BATCH_ID
 from user.models.user import User
 
 logger = logging.getLogger(__name__)
@@ -54,14 +53,16 @@ def my_texts(db: Session, user: User) -> list[dict[str, Any]]:
     return [_view(db, a, by_batch.get(a.batch_id, {}).get(a.item_id)) for a in mine]
 
 
-def claim(db: Session, user: User, size: int = CLAIM_SIZE) -> int:
-    """Give me the next ``size`` texts of the batch being handed out: still open at BDRC
-    and held by nobody here, in batch order. Someone with unfinished texts gets none: they
-    finish those first. Returns how many were given."""
-    if repo.user_assignments(db, user.id, open_only=True):
-        return 0
-    size = max(1, min(size, MAX_CLAIM_SIZE))
-    batch_id = AUTHOR_IDENTIFICATION_BATCH_ID
+def batches_oldest_first() -> list[str]:
+    """BDRC's batch ids, oldest first: the order texts are handed out in."""
+    batches = client.list_batches()
+    batches.sort(key=lambda b: (str(b.get("created_at") or ""), str(b.get("batch_id"))))
+    return [str(b["batch_id"]) for b in batches if b.get("batch_id") is not None]
+
+
+def _claim_from_batch(db: Session, user: User, batch_id: str, size: int) -> int:
+    """Up to ``size`` texts of one batch: still open at BDRC and held by nobody here, in
+    batch order. Returns how many were given."""
     # Open at BDRC = no answer there yet. Texts handed out here but not answered (or not
     # yet sent) are still open there, so our own table is checked too.
     rows = batch_items(batch_id, status="open")
@@ -75,6 +76,27 @@ def claim(db: Session, user: User, size: int = CLAIM_SIZE) -> int:
         if repo.try_assign(db, batch_id=batch_id, item_id=row["item_id"], user_id=user.id,
                            edition_id=row.get("edition_id")):
             claimed += 1
+    return claimed
+
+
+def claim(db: Session, user: User, size: int = CLAIM_SIZE) -> int:
+    """Give me my next ``size`` texts, from the oldest batch at BDRC that still has texts
+    nobody holds, running into the next batch when one is used up (so a batch BDRC adds
+    is picked up without any change here). Someone with unfinished texts gets none: they
+    finish those first. Returns how many were given."""
+    if repo.user_assignments(db, user.id, open_only=True):
+        return 0
+    size = max(1, min(size, MAX_CLAIM_SIZE))
+    claimed = 0
+    from_batches: list[str] = []
+    for batch_id in batches_oldest_first():
+        got = _claim_from_batch(db, user, batch_id, size - claimed)
+        if got:
+            from_batches.append(f"{batch_id}:{got}")
+        claimed += got
+        if claimed >= size:
+            break
     db.commit()
-    logger.info("author identification claim user=%s batch=%s claimed=%s", user.id, batch_id, claimed)
+    logger.info("author identification claim user=%s batches=%s claimed=%s",
+                user.id, ",".join(from_batches) or "-", claimed)
     return claimed

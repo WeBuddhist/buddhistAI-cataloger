@@ -245,7 +245,7 @@ def add_active_time(
 @router.get("/admin/overview", response_model=OverviewOut,
             dependencies=[Depends(require_author_identification_admin)])
 def admin_overview(db: Session = Depends(get_db)):
-    """How far the batch being handed out is (BDRC's counts and ours), and each person's
+    """How far each batch is (BDRC's counts and ours), and each person's
     work: texts given, answered, skipped, still open, time spent, last activity."""
     return overview.overview(db)
 
