@@ -10,6 +10,10 @@ export const hasTibetan = (text: string) => TIBETAN.test(text);
 /** It has a BDRC page to open: its own, or its collection's. */
 export const isOnBdrc = (version: TextVersion) => Boolean(version.bdrcId || version.collection);
 
+/** The version shown on BDRC: the one chosen, or (null) the first one there. */
+export const shownVersion = (versions: TextVersion[], versionId: string | null) =>
+  versions.find((v) => v.id === versionId && isOnBdrc(v)) ?? versions.find(isOnBdrc);
+
 /** BDRC writes names in Wylie, often with a closing "/". */
 export const trimLabel = (label: string) => label.replace(/[\s/]+$/, '');
 

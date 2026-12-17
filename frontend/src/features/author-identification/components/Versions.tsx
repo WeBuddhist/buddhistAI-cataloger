@@ -4,13 +4,15 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select';
 import { useVersionDetails } from '../hooks';
 import type { AuthorTask, TextVersion, VersionDetails } from '../types';
-import { hasTibetan, isOnBdrc, wylieToTibetan } from '../utils';
+import { hasTibetan, isOnBdrc, shownVersion, wylieToTibetan } from '../utils';
 import { BO } from '../labels';
 import BdrcFrame from './BdrcFrame';
+import VersionScans from './VersionScans';
+import { bdrcViewerUrl } from '@/features/dedup/hooks/useScanView';
 import { tr, useT } from '../i18n';
 
-/** Which BDRC page of a version is shown: its own, or that of the collection it is in. */
-type BdrcPage = 'version' | 'collection';
+/** What is shown of a version: its own BDRC page, that of the collection it is in, or its scans. */
+type BdrcPage = 'version' | 'collection' | 'scans';
 
 const firstPage = (version: TextVersion): BdrcPage => (version.bdrcId ? 'version' : 'collection');
 
@@ -45,17 +47,22 @@ export default function Versions({
   const t = useT();
   const { versions } = task;
   const details = useVersionDetails(task);
-  const version = versions.find((v) => v.id === versionId && isOnBdrc(v)) ?? versions.find(isOnBdrc);
+  const version = shownVersion(versions, versionId);
   // Kept from one version to the next, for comparing their collections.
   const [wanted, setPage] = useState<BdrcPage>('version');
   const [open, setOpen] = useDetailsOpen();
+  // The scans are kept once opened, like the BDRC page, so going back to them keeps the place.
+  const [scansOpened, setScansOpened] = useState(false);
+  if (wanted === 'scans' && !scansOpened) setScansOpened(true);
 
   if (!version) {
     return <p className="p-8 text-center text-sm text-gray-500">{t('versions.none')}</p>;
   }
 
-  const page = wanted === 'collection' && version.collection ? 'collection' : firstPage(version);
-  const bdrcId = (page === 'collection' ? version.collection?.bdrcId : version.bdrcId) ?? '';
+  const bdrcPage: BdrcPage = wanted === 'collection' && version.collection ? 'collection' : firstPage(version);
+  // Scans stay chosen from version to version; one without scans says so.
+  const page: BdrcPage = wanted === 'scans' ? 'scans' : bdrcPage;
+  const bdrcId = (bdrcPage === 'collection' ? version.collection?.bdrcId : version.bdrcId) ?? '';
   const pick = (next: TextVersion) => onVersionChange(next.id);
   const number = (v: TextVersion) => versions.indexOf(v) + 1;
   const onBdrc = versions.filter(isOnBdrc);
@@ -75,6 +82,14 @@ export default function Versions({
     >
       {label}
     </button>
+  );
+
+  const pageButtons = (
+    <div className="inline-flex gap-1 rounded-lg border border-gray-200 bg-white p-0.5">
+      {pageButton('version', t('versions.thisVersion'), Boolean(version.bdrcId), t('versions.noOwnPage'))}
+      {pageButton('collection', t('versions.itsCollection'), Boolean(version.collection), t('versions.noCollection'))}
+      {pageButton('scans', t('versions.scans'), true, '')}
+    </div>
   );
 
   return (
@@ -159,14 +174,17 @@ export default function Versions({
       </div>
 
       <PullBar focus={focus} onFocusChange={onFocusChange} />
-      <div className="min-h-0 flex-1">
+      {/* Both kept, the one not shown hidden, so switching does not load BDRC's page again. */}
+      <div className={page === 'scans' ? 'hidden' : 'min-h-0 flex-1'}>
         <BdrcFrame bdrcId={bdrcId} title={t('bdrcFrame.frameTitle', { id: bdrcId })}>
-          <div className="inline-flex gap-1 rounded-lg border border-gray-200 bg-white p-0.5">
-            {pageButton('version', t('versions.thisVersion'), Boolean(version.bdrcId), t('versions.noOwnPage'))}
-            {pageButton('collection', t('versions.itsCollection'), Boolean(version.collection), t('versions.noCollection'))}
-          </div>
+          {pageButtons}
         </BdrcFrame>
       </div>
+      {scansOpened && (
+        <div className={page === 'scans' ? 'min-h-0 flex-1' : 'hidden'}>
+          <VersionScans imageGroup={version.scanGroup}>{pageButtons}</VersionScans>
+        </div>
+      )}
     </div>
   );
 }
@@ -250,10 +268,11 @@ function Details({
       <Detail icon={Hash} label="BDRC ID">
         <span className="tabular-nums">{version.bdrcId ?? version.collection?.bdrcId}</span>
       </Detail>
-      {version.scansUrl && (
+      {version.scanGroup && (
         <Detail icon={Images} label={t('versions.scans')}>
           <a
-            href={version.scansUrl}
+            // The image group, not BDRC's `image_url`: that drops the `_001` of NLM volumes.
+            href={bdrcViewerUrl(version.scanGroup) ?? undefined}
             target="_blank"
             rel="noreferrer"
             className="inline-flex items-center gap-1 text-blue-600 underline-offset-2 hover:text-blue-800 hover:underline"

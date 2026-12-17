@@ -12,6 +12,8 @@ export interface TextVersion {
   nameInVersion: string | null;
   /** Its scans on BDRC. */
   scansUrl: string | null;
+  /** The BDRC image group of its scans (the `_001` id for NLM volumes); null when it has none. */
+  scanGroup: string | null;
   /** The version the text comes from. */
   base: boolean;
 }

@@ -959,7 +959,8 @@
         "body": "Its match is about {{at}} of the way into text {{long}}.",
         "show": "Show it in text {{long}}",
         "barStart": "Start of text {{long}}",
-        "barEnd": "End of text {{long}}",        "sizes": "Text {{short}}: {{shortN}} syllables · Text {{long}}: {{longN}} syllables",
+        "barEnd": "End of text {{long}}",
+        "sizes": "Text {{short}}: {{shortN}} syllables · Text {{long}}: {{longN}} syllables",
         "approx": "An approximate place, from BDRC's alignment of the two texts."
       },
       "showDetails": "Show similarity details",
@@ -2381,6 +2382,16 @@
         "failed": "BDRC refused it",
         "superseded": "replaced before it was sent"
       }
+    },
+    "scans": {
+      "page": "Page {{n}} of {{total}}",
+      "pageFailed": "Could not load this page from BDRC.",
+      "retry": "Try again",
+      "loadFailed": "Could not load the scans from BDRC.",
+      "noPages": "BDRC lists no pages for these scans.",
+      "none": "BDRC has no scans of this version.",
+      "goToPage": "Go to page",
+      "openOnBdrc": "Open on BDRC"
     }
   }
 }
