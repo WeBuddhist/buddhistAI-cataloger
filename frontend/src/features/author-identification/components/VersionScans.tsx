@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ArrowDownToLine, ArrowUpToLine, ExternalLink, Loader2 } from 'lucide-react';
 import { List, useListRef } from 'react-window';
 import { Note, PageRow, RetryButton, type PageRowProps } from '@/features/dedup/components/ScanPanel';
-import { useProxyHeaders } from '@/features/dedup/hooks/useScanImage';
+import { pageListImageUrl } from '@/features/dedup/api/scans';
+import { loadScanImageAhead, useProxyHeaders } from '@/features/dedup/hooks/useScanImage';
 import { bdrcViewerUrl } from '@/features/dedup/hooks/useScanView';
 import { pageWidth } from '@/features/dedup/scanPlace';
 import { formatNumber } from '@/features/dedup/utils';
@@ -15,6 +16,8 @@ const FOOTER_PX = 22;
 const GAP_PX = 10;
 // Row padding on each side, plus room for a classic (non-overlay) scrollbar.
 const ROW_INSET_PX = 12 + 12 + 16;
+// Pages loaded ahead of the reader, the way they are going.
+const AHEAD = 5;
 
 /**
  * A version's scanned pages, read straight from BDRC (restricted pages through our image
@@ -118,6 +121,38 @@ export default function VersionScans({
     if (start != null && listShown && !moved.current) showScan(start, false);
   }, [version.id, start, listShown, showScan]);
 
+  // The image a page's row asks for (see PageRow): the same URL, so a page loaded ahead is
+  // the one shown.
+  const listUrlOf = useCallback(
+    (index: number) => {
+      const page = pages[index];
+      const pixels = pageWidth(page, imageWidth, maxImageHeight) * (globalThis.devicePixelRatio || 1);
+      return pageListImageUrl(imageGroup ?? '', page, pixels);
+    },
+    [pages, imageGroup, imageWidth, maxImageHeight],
+  );
+  const loadAhead = useCallback(
+    (indexes: number[], signal: AbortSignal) => {
+      for (const index of indexes) {
+        if (index >= 0 && index < pages.length) loadScanImageAhead(listUrlOf(index), imageGroup ?? '', getHeaders, signal);
+      }
+    },
+    [pages.length, listUrlOf, imageGroup, getHeaders],
+  );
+
+  // The next pages the way the reader is going; those no longer ahead are dropped if they
+  // have not started.
+  const previousFirst = useRef(0);
+  useEffect(() => {
+    if (!listShown) return;
+    const down = seen.first >= previousFirst.current;
+    previousFirst.current = seen.first;
+    const ac = new AbortController();
+    const ahead = Array.from({ length: AHEAD }, (_, i) => (down ? seen.last + 1 + i : seen.first - 1 - i));
+    loadAhead(ahead, ac.signal);
+    return () => ac.abort();
+  }, [seen, listShown, loadAhead]);
+
   // Where the text starts and ends; the whole volume when that is not known.
   const known = range != null;
   const first = range?.start ?? 0;
@@ -125,6 +160,14 @@ export default function VersionScans({
   // Only the way that leads somewhere: at the start, its end; at the end, its start.
   const showStart = pages.length > 0 && seen.first > first;
   const showEnd = pages.length > 0 && last != null && seen.last < last;
+
+  // The pages "Start of text" and "End of text" go to, ready before they are asked for.
+  useEffect(() => {
+    if (!listShown) return;
+    const ac = new AbortController();
+    loadAhead([first, ...(last == null ? [] : [last])], ac.signal);
+    return () => ac.abort();
+  }, [listShown, first, last, loadAhead]);
 
   let body: ReactNode;
   if (!imageGroup) body = <Note>{t('scans.none')}</Note>;
