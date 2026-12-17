@@ -2391,7 +2391,12 @@
       "noPages": "BDRC lists no pages for these scans.",
       "none": "BDRC has no scans of this version.",
       "goToPage": "Go to page",
-      "openOnBdrc": "Open on BDRC"
+      "openOnBdrc": "Open on BDRC",
+      "textStart": "Start of text",
+      "textEnd": "End of text",
+      "firstPage": "First page",
+      "lastPage": "Last page",
+      "finding": "Finding the text in the scans…"
     }
   }
 }

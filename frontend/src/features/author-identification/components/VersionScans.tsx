@@ -1,13 +1,14 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ExternalLink, Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowDownToLine, ArrowUpToLine, ExternalLink, Loader2 } from 'lucide-react';
 import { List, useListRef } from 'react-window';
 import { Note, PageRow, RetryButton, type PageRowProps } from '@/features/dedup/components/ScanPanel';
-import { useScanList } from '@/features/dedup/hooks/useReview';
 import { useProxyHeaders } from '@/features/dedup/hooks/useScanImage';
 import { bdrcViewerUrl } from '@/features/dedup/hooks/useScanView';
 import { pageWidth } from '@/features/dedup/scanPlace';
 import { formatNumber } from '@/features/dedup/utils';
 import { useT } from '../i18n';
+import type { TextVersion } from '../types';
+import { useTextScans } from '../useTextScans';
 
 // Space under each page for its number, and between pages.
 const FOOTER_PX = 22;
@@ -17,35 +18,63 @@ const ROW_INSET_PX = 12 + 12 + 16;
 
 /**
  * A version's scanned pages, read straight from BDRC (restricted pages through our image
- * proxy, which holds the BDRC key), as the Deduplicator shows them. `children` go at the
- * start of the bar above them.
+ * proxy, which holds the BDRC key), as the Deduplicator shows them. They open at the page the
+ * text starts on, and jump to its start and end, where its title and colophon usually are.
+ * `text` is the version's text when it is the one shown, to find it in the scans by.
+ * `children` go at the start of the bar above them.
  */
-export default function VersionScans({ imageGroup, children }: Readonly<{ imageGroup: string | null; children?: ReactNode }>) {
+export default function VersionScans({
+  version,
+  text,
+  children,
+}: Readonly<{ version: TextVersion; text: string | null; children?: ReactNode }>) {
   const t = useT();
-  const listQuery = useScanList(imageGroup);
-  const pages = useMemo(() => listQuery.data?.pages ?? [], [listQuery.data]);
+  const { imageGroup, listQuery, pages, outlineSettled, range, finding } = useTextScans(version, text);
   const getHeaders = useProxyHeaders();
   const listRef = useListRef(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState({ width: 0, height: 0 });
-  const [current, setCurrent] = useState(0);
+  // The pages on screen: the first (for the page box) and the last.
+  const [seen, setSeen] = useState({ first: 0, last: 0 });
+  const seenFirst = useRef(0);
+  seenFirst.current = seen.first;
+  const hidden = useRef(false);
   const [jump, setJump] = useState('');
   const bdrcUrl = bdrcViewerUrl(imageGroup);
 
+  // While another page of the version is shown, this one is hidden and measures 0: the last
+  // real size is kept, so the list stays, and on coming back it returns to the page it was on
+  // (a hidden element can lose its scroll position).
   useLayoutEffect(() => {
     const el = boxRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => setBox({ width: Math.floor(e.contentRect.width), height: Math.floor(e.contentRect.height) }));
+    const ro = new ResizeObserver(([e]) => {
+      const { width, height } = e.contentRect;
+      if (width === 0) {
+        hidden.current = true;
+        return;
+      }
+      setBox({ width: Math.floor(width), height: Math.floor(height) });
+      if (hidden.current) {
+        hidden.current = false;
+        const index = seenFirst.current;
+        requestAnimationFrame(() => listRef.current?.scrollToRow({ index, align: 'start' }));
+      }
+    });
     ro.observe(el);
     return () => ro.disconnect();
-  }, []);
+  }, [listRef]);
 
-  // A new volume opens at its first page.
-  const [shownGroup, setShownGroup] = useState(imageGroup);
-  if (shownGroup !== imageGroup) {
-    setShownGroup(imageGroup);
-    setCurrent(0);
+  // Once the reader has moved the scans, finding the text late must not pull them away.
+  const moved = useRef(false);
+  const [shownId, setShownId] = useState(version.id);
+  if (shownId !== version.id) {
+    setShownId(version.id);
+    setSeen({ first: 0, last: 0 });
   }
+  useEffect(() => {
+    moved.current = false;
+  }, [version.id]);
 
   const imageWidth = Math.max(0, box.width - ROW_INSET_PX);
   // The panel is wide: a book-shaped page as wide as it would not fit on the screen, so
@@ -72,11 +101,30 @@ export default function VersionScans({ imageGroup, children }: Readonly<{ imageG
     [pages, imageGroup, imageWidth, maxImageHeight, getHeaders, t],
   );
 
-  const goToPage = (n: number) => {
-    const index = Math.min(pages.length, Math.max(1, n)) - 1;
-    listRef.current?.scrollToRow({ index, align: 'start' });
-    setCurrent(index);
-  };
+  const showScan = useCallback(
+    (index: number, byReader = true) => {
+      if (byReader) moved.current = true;
+      listRef.current?.scrollToRow({ index, align: 'start' });
+    },
+    [listRef],
+  );
+  const goToPage = (n: number) => showScan(Math.min(pages.length, Math.max(1, n)) - 1);
+
+  // The list waits for BDRC's catalogue (a second or so), so it does not first load the
+  // volume's opening pages only to jump away from them.
+  const listShown = imageWidth > 0 && pages.length > 0 && outlineSettled;
+  const start = range?.start ?? null;
+  useEffect(() => {
+    if (start != null && listShown && !moved.current) showScan(start, false);
+  }, [version.id, start, listShown, showScan]);
+
+  // Where the text starts and ends; the whole volume when that is not known.
+  const known = range != null;
+  const first = range?.start ?? 0;
+  const last = known ? range.end : pages.length - 1;
+  // Only the way that leads somewhere: at the start, its end; at the end, its start.
+  const showStart = pages.length > 0 && seen.first > first;
+  const showEnd = pages.length > 0 && last != null && seen.last < last;
 
   let body: ReactNode;
   if (!imageGroup) body = <Note>{t('scans.none')}</Note>;
@@ -91,8 +139,9 @@ export default function VersionScans({ imageGroup, children }: Readonly<{ imageG
       </Note>
     );
   else if (pages.length === 0) body = <Note>{t('scans.noPages')}</Note>;
+  else if (!outlineSettled) body = <Note><Loader2 className="h-5 w-5 animate-spin" /></Note>;
   else
-    body = imageWidth > 0 && (
+    body = listShown && (
       <List
         key={imageGroup}
         listRef={listRef}
@@ -102,7 +151,8 @@ export default function VersionScans({ imageGroup, children }: Readonly<{ imageG
         rowComponent={PageRow}
         rowProps={rowProps}
         overscanCount={2}
-        onRowsRendered={({ startIndex }) => setCurrent(startIndex)}
+        // Not while hidden: the list then shows nothing, and the place would be lost.
+        onRowsRendered={({ startIndex, stopIndex }) => hidden.current || setSeen({ first: startIndex, last: stopIndex })}
       />
     );
 
@@ -123,7 +173,7 @@ export default function VersionScans({ imageGroup, children }: Readonly<{ imageG
             <input
               value={jump}
               onChange={(e) => setJump(e.target.value.replace(/\D/g, ''))}
-              placeholder={formatNumber(current + 1)}
+              placeholder={formatNumber(seen.first + 1)}
               inputMode="numeric"
               aria-label={t('scans.goToPage')}
               title={t('scans.goToPage')}
@@ -131,6 +181,17 @@ export default function VersionScans({ imageGroup, children }: Readonly<{ imageG
             />
             / {formatNumber(pages.length)}
           </form>
+        )}
+        {finding && pages.length > 0 && <span className="text-gray-500">{t('scans.finding')}</span>}
+        {showStart && (
+          <JumpButton onClick={() => showScan(first)}>
+            <ArrowUpToLine className="h-3.5 w-3.5" /> {t(known ? 'scans.textStart' : 'scans.firstPage')}
+          </JumpButton>
+        )}
+        {showEnd && last != null && (
+          <JumpButton onClick={() => showScan(last)}>
+            <ArrowDownToLine className="h-3.5 w-3.5" /> {t(known ? 'scans.textEnd' : 'scans.lastPage')}
+          </JumpButton>
         )}
         {bdrcUrl && (
           <a
@@ -143,9 +204,30 @@ export default function VersionScans({ imageGroup, children }: Readonly<{ imageG
           </a>
         )}
       </div>
-      <div ref={boxRef} className="min-h-0 flex-1 bg-gray-100">
+      <div
+        ref={boxRef}
+        onWheelCapture={() => {
+          moved.current = true;
+        }}
+        onTouchMoveCapture={() => {
+          moved.current = true;
+        }}
+        className="min-h-0 flex-1 bg-gray-100"
+      >
         {body}
       </div>
     </div>
+  );
+}
+
+function JumpButton({ onClick, children }: Readonly<{ onClick: () => void; children: ReactNode }>) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex shrink-0 cursor-pointer items-center gap-1 font-medium text-blue-600 underline-offset-2 hover:text-blue-800 hover:underline"
+    >
+      {children}
+    </button>
   );
 }

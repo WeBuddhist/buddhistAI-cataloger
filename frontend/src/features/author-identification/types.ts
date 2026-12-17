@@ -14,8 +14,19 @@ export interface TextVersion {
   scansUrl: string | null;
   /** The BDRC image group of its scans (the `_001` id for NLM volumes); null when it has none. */
   scanGroup: string | null;
+  /** Where its text is in BDRC's volumes, to find its pages among the scans. */
+  inVolume: VersionInVolume;
   /** The version the text comes from. */
   base: boolean;
+}
+
+/** A version's text in BDRC's OCR volumes: the volume, and its characters there. */
+export interface VersionInVolume {
+  rep_id: string | null;
+  volume_id: string | null;
+  etext_source: string | null;
+  cstart: number | null;
+  cend: number | null;
 }
 
 /** What BDRC's records say about a version; null where they say nothing. */

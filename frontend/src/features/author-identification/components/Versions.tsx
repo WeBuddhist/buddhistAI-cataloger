@@ -182,7 +182,7 @@ export default function Versions({
       </div>
       {scansOpened && (
         <div className={page === 'scans' ? 'min-h-0 flex-1' : 'hidden'}>
-          <VersionScans imageGroup={version.scanGroup}>{pageButtons}</VersionScans>
+          <VersionScans version={version} text={version.base ? task.content : null}>{pageButtons}</VersionScans>
         </div>
       )}
     </div>
