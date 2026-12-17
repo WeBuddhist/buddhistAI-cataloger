@@ -32,7 +32,7 @@ export default function VersionScans({
   children,
 }: Readonly<{ version: TextVersion; text: string | null; children?: ReactNode }>) {
   const t = useT();
-  const { imageGroup, listQuery, pages, outlineSettled, range, finding } = useTextScans(version, text);
+  const { source, imageGroup, listQuery, pages, outlineSettled, range, finding } = useTextScans(version, text);
   const getHeaders = useProxyHeaders();
   const listRef = useListRef(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -69,15 +69,17 @@ export default function VersionScans({
   }, [listRef]);
 
   // Once the reader has moved the scans, finding the text late must not pull them away.
+  // A new version, or another volume of the book, starts afresh.
   const moved = useRef(false);
-  const [shownId, setShownId] = useState(version.id);
-  if (shownId !== version.id) {
-    setShownId(version.id);
+  const shown = `${version.id} ${imageGroup}`;
+  const [shownKey, setShownKey] = useState(shown);
+  if (shownKey !== shown) {
+    setShownKey(shown);
     setSeen({ first: 0, last: 0 });
   }
   useEffect(() => {
     moved.current = false;
-  }, [version.id]);
+  }, [shown]);
 
   const imageWidth = Math.max(0, box.width - ROW_INSET_PX);
   // The panel is wide: a book-shaped page as wide as it would not fit on the screen, so
@@ -119,7 +121,7 @@ export default function VersionScans({
   const start = range?.start ?? null;
   useEffect(() => {
     if (start != null && listShown && !moved.current) showScan(start, false);
-  }, [version.id, start, listShown, showScan]);
+  }, [shown, start, listShown, showScan]);
 
   // The image a page's row asks for (see PageRow): the same URL, so a page loaded ahead is
   // the one shown.
@@ -170,7 +172,9 @@ export default function VersionScans({
   }, [listShown, first, last, loadAhead]);
 
   let body: ReactNode;
-  if (!imageGroup) body = <Note>{t('scans.none')}</Note>;
+  if (source.looking) body = <Note><Loader2 className="h-5 w-5 animate-spin" /></Note>;
+  else if (source.unchosen) body = <Note>{t('scans.chooseVolume')}</Note>;
+  else if (!imageGroup) body = <Note>{t('scans.none')}</Note>;
   else if (listQuery.isLoading) body = <Note><Loader2 className="h-5 w-5 animate-spin" /></Note>;
   else if (listQuery.error)
     body = (
@@ -203,6 +207,34 @@ export default function VersionScans({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-2 border-b border-gray-200 bg-white px-4 py-1.5 text-sm">
         {children}
+        {source.fromBook && (
+          <span className="text-gray-500" title={t('scans.fromBookTitle')}>
+            {t('scans.fromBook')}
+          </span>
+        )}
+        {source.volumes.length > 1 && (
+          <label className="flex items-center gap-1.5 text-gray-600">
+            {t('scans.volume')}
+            <select
+              value={imageGroup ?? ''}
+              onChange={(e) => source.choose(e.target.value)}
+              className={`cursor-pointer rounded-md border bg-white px-1.5 py-1 tabular-nums text-gray-900 focus:border-blue-500 focus:outline-none focus:ring-[3px] focus:ring-blue-500/30 ${
+                source.unchosen ? 'border-amber-400' : 'border-gray-300'
+              }`}
+            >
+              {imageGroup == null && (
+                <option value="" disabled>
+                  {t('scans.pickVolume')}
+                </option>
+              )}
+              {source.volumes.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.number == null ? v.id : formatNumber(v.number)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {pages.length > 0 && (
           <form
             className="flex items-center gap-1 tabular-nums text-gray-500"

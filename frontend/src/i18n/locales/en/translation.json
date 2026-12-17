@@ -2396,7 +2396,12 @@
       "textEnd": "End of text",
       "firstPage": "First page",
       "lastPage": "Last page",
-      "finding": "Finding the text in the scans…"
+      "finding": "Finding the text in the scans…",
+      "fromBook": "Scans of the printed book",
+      "fromBookTitle": "This version is a typed e-text with no scans of its own; these are the scans of the printed book it was typed from.",
+      "volume": "Volume",
+      "pickVolume": "Choose…",
+      "chooseVolume": "BDRC does not say which volume of the book this text is in. Choose a volume above."
     }
   }
 }

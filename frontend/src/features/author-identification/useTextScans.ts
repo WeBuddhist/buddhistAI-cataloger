@@ -1,10 +1,48 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { fetchVolume, locateText } from '@/features/dedup/api/volumes';
 import { useOutlinePlace, useScanList } from '@/features/dedup/hooks/useReview';
 import { bestRange, outlineRange, scanIndexAtChar, textPlaceRange, type ScanRange } from '@/features/dedup/scanPlace';
 import { searchVolume, textEnds } from '@/features/dedup/textPlace';
-import type { TextVersion } from './types';
+import { findBookScans } from './api/scans';
+import type { TextVersion, VersionInVolume } from './types';
+
+const NO_PLACE: VersionInVolume = { rep_id: null, volume_id: null, etext_source: null, cstart: null, cend: null };
+
+/**
+ * Which scans a version has: those its link gives, or, for a typed e-text (no link), those
+ * of the printed book it was typed from. A book of several volumes whose volume BDRC does
+ * not say can be chosen by hand (`choose`), as can any other volume of the book.
+ */
+export function useScanSource(version: TextVersion | undefined) {
+  const lookup = useQuery({
+    queryKey: ['author-identification', 'book-scans', version?.id],
+    queryFn: ({ signal }) => findBookScans(version!, signal),
+    enabled: Boolean(version && !version.scanGroup && version.collection),
+    staleTime: Infinity,
+    retry: 1,
+  });
+  const [chosen, setChosen] = useState<{ versionId: string; group: string } | null>(null);
+  const book = !version || version.scanGroup ? null : (lookup.data ?? null);
+  const picked = version && chosen?.versionId === version.id ? chosen.group : null;
+  const imageGroup = version?.scanGroup ?? picked ?? book?.group ?? null;
+  // The book's OCR of that volume is what the text is searched for in.
+  const inVolume: VersionInVolume = book
+    ? { rep_id: book.repId, volume_id: imageGroup, etext_source: null, cstart: null, cend: null }
+    : (version?.inVolume ?? NO_PLACE);
+  return {
+    imageGroup,
+    inVolume,
+    /** The scans are the printed book's, found for an e-text. */
+    fromBook: book != null,
+    /** The book's volumes, to choose from. */
+    volumes: book?.volumes ?? [],
+    /** Its volume is not known and none was chosen yet. */
+    unchosen: book != null && imageGroup == null,
+    looking: lookup.isLoading,
+    choose: (group: string) => version && setChosen({ versionId: version.id, group }),
+  };
+}
 
 /**
  * A version's scans, and the pages its text is on, found as the Deduplicator finds them:
@@ -14,7 +52,8 @@ import type { TextVersion } from './types';
  */
 export function useTextScans(version: TextVersion, text: string | null) {
   const queryClient = useQueryClient();
-  const imageGroup = version.scanGroup;
+  const source = useScanSource(version);
+  const { imageGroup, inVolume } = source;
   const listQuery = useScanList(imageGroup);
   const pages = useMemo(() => listQuery.data?.pages ?? [], [listQuery.data]);
   const volumeNumber = listQuery.data?.volumeNumber ?? null;
@@ -26,13 +65,13 @@ export function useTextScans(version: TextVersion, text: string | null) {
   );
   const outlineSettled = !imageGroup || !outlineQuery.isPending;
 
-  const { volume_id, cstart, cend } = version.inVolume;
+  const { volume_id, cstart, cend } = inVolume;
   const searching = Boolean(imageGroup) && outlineSettled && listQuery.isSuccess && !outline?.exact;
   const placeQuery = useQuery({
-    queryKey: ['author-identification', 'text-place', version.id, Boolean(text)],
+    queryKey: ['author-identification', 'text-place', version.id, imageGroup, Boolean(text)],
     queryFn: ({ signal }) =>
       locateText(
-        version.inVolume,
+        inVolume,
         { source_volume_id: volume_id, source_cstart: cstart, source_cend: cend },
         text ?? '',
         // Shared with the Deduplicator's cache: a volume is several megabytes.
@@ -66,5 +105,5 @@ export function useTextScans(version: TextVersion, text: string | null) {
   }, [outline, found, end]);
   const finding = !outlineSettled || (searching && placeQuery.isFetching);
 
-  return { imageGroup, listQuery, pages, outlineSettled, range, finding };
+  return { source, imageGroup, listQuery, pages, outlineSettled, range, finding };
 }

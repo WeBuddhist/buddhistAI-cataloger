@@ -3,6 +3,7 @@ import type { AuthorTask } from '../types';
 import { isOnBdrc, shownVersion } from '../utils';
 import Versions from './Versions';
 import { useScanList } from '@/features/dedup/hooks/useReview';
+import { useScanSource } from '../useTextScans';
 import { useT } from '../i18n';
 
 export type SourceTab = 'text' | 'versions';
@@ -41,7 +42,7 @@ export default function SourceViewer({
   if (tab === 'versions' && !opened) setOpened(true);
 
   // The scans' page list is fetched while the text is read, so the Scans tab opens at once.
-  useScanList(shownVersion(task.versions, versionId)?.scanGroup ?? null);
+  useScanList(useScanSource(shownVersion(task.versions, versionId)).imageGroup);
 
   const count = task.versions.length;
   const onBdrc = task.versions.filter(isOnBdrc).length;
