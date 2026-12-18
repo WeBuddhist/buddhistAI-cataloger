@@ -103,7 +103,9 @@ export function useTextScans(version: TextVersion, text: string | null) {
     if (best && best.end == null && end != null && end >= best.start) return { ...best, end };
     return best;
   }, [outline, found, end]);
-  const finding = !outlineSettled || (searching && placeQuery.isFetching);
+  // Until the search has answered (it starts a moment after it is enabled, so not only while
+  // fetching).
+  const finding = !outlineSettled || (searching && (placeQuery.isPending || placeQuery.isFetching));
 
-  return { source, imageGroup, listQuery, pages, outlineSettled, range, finding };
+  return { source, imageGroup, listQuery, pages, range, finding };
 }

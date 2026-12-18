@@ -18,6 +18,8 @@ const GAP_PX = 10;
 const ROW_INSET_PX = 12 + 12 + 16;
 // Pages loaded ahead of the reader, the way they are going.
 const AHEAD = 5;
+// How long the scans wait for the text to be found before opening at the volume's start.
+const FIND_WAIT_MS = 10_000;
 
 /**
  * A version's scanned pages, read straight from BDRC (restricted pages through our image
@@ -32,7 +34,7 @@ export default function VersionScans({
   children,
 }: Readonly<{ version: TextVersion; text: string | null; children?: ReactNode }>) {
   const t = useT();
-  const { source, imageGroup, listQuery, pages, outlineSettled, range, finding } = useTextScans(version, text);
+  const { source, imageGroup, listQuery, pages, range, finding } = useTextScans(version, text);
   const getHeaders = useProxyHeaders();
   const listRef = useListRef(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -68,18 +70,24 @@ export default function VersionScans({
     return () => ro.disconnect();
   }, [listRef]);
 
-  // Once the reader has moved the scans, finding the text late must not pull them away.
   // A new version, or another volume of the book, starts afresh.
-  const moved = useRef(false);
   const shown = `${version.id} ${imageGroup}`;
   const [shownKey, setShownKey] = useState(shown);
   if (shownKey !== shown) {
     setShownKey(shown);
     setSeen({ first: 0, last: 0 });
   }
+
+  // The scans open once the text is found (seconds at most), at its first page; they never
+  // move by themselves after that. A search that takes too long is not waited for: they open
+  // at the volume's first page, and "Start of text" appears when it is found.
+  const [gaveUp, setGaveUp] = useState<string | null>(null);
   useEffect(() => {
-    moved.current = false;
-  }, [shown]);
+    if (!finding) return;
+    const timer = setTimeout(() => setGaveUp(shown), FIND_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [finding, shown]);
+  const ready = !finding || gaveUp === shown;
 
   const imageWidth = Math.max(0, box.width - ROW_INSET_PX);
   // The panel is wide: a book-shaped page as wide as it would not fit on the screen, so
@@ -106,22 +114,19 @@ export default function VersionScans({
     [pages, imageGroup, imageWidth, maxImageHeight, getHeaders, t],
   );
 
-  const showScan = useCallback(
-    (index: number, byReader = true) => {
-      if (byReader) moved.current = true;
-      listRef.current?.scrollToRow({ index, align: 'start' });
-    },
-    [listRef],
-  );
+  const showScan = useCallback((index: number) => listRef.current?.scrollToRow({ index, align: 'start' }), [listRef]);
   const goToPage = (n: number) => showScan(Math.min(pages.length, Math.max(1, n)) - 1);
 
-  // The list waits for BDRC's catalogue (a second or so), so it does not first load the
-  // volume's opening pages only to jump away from them.
-  const listShown = imageWidth > 0 && pages.length > 0 && outlineSettled;
+  const listShown = imageWidth > 0 && pages.length > 0 && ready;
   const start = range?.start ?? null;
-  useEffect(() => {
-    if (start != null && listShown && !moved.current) showScan(start, false);
-  }, [shown, start, listShown, showScan]);
+  // Before the first paint of the list, so its opening pages are never shown (or loaded)
+  // only to be left.
+  const opened = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!listShown || opened.current === shown) return;
+    opened.current = shown;
+    if (start != null) showScan(start);
+  }, [listShown, shown, start, showScan]);
 
   // The image a page's row asks for (see PageRow): the same URL, so a page loaded ahead is
   // the one shown.
@@ -186,7 +191,14 @@ export default function VersionScans({
       </Note>
     );
   else if (pages.length === 0) body = <Note>{t('scans.noPages')}</Note>;
-  else if (!outlineSettled) body = <Note><Loader2 className="h-5 w-5 animate-spin" /></Note>;
+  else if (!ready)
+    body = (
+      <Note>
+        <span className="flex items-center gap-2">
+          <Loader2 className="h-5 w-5 animate-spin" /> {t('scans.finding')}
+        </span>
+      </Note>
+    );
   else
     body = listShown && (
       <List
@@ -257,7 +269,17 @@ export default function VersionScans({
             / {formatNumber(pages.length)}
           </form>
         )}
-        {finding && pages.length > 0 && <span className="text-gray-500">{t('scans.finding')}</span>}
+        {ready && finding && pages.length > 0 && <span className="text-gray-500">{t('scans.finding')}</span>}
+        {range && (
+          <span className="tabular-nums text-gray-600" title={range.exact ? undefined : t('scans.textPagesApproxTitle')}>
+            {range.end == null
+              ? t(range.exact ? 'scans.textFrom' : 'scans.textFromApprox', { from: formatNumber(range.start + 1) })
+              : t(range.exact ? 'scans.textPages' : 'scans.textPagesApprox', {
+                  from: formatNumber(range.start + 1),
+                  to: formatNumber(range.end + 1),
+                })}
+          </span>
+        )}
         {showStart && (
           <JumpButton onClick={() => showScan(first)}>
             <ArrowUpToLine className="h-3.5 w-3.5" /> {t(known ? 'scans.textStart' : 'scans.firstPage')}
@@ -279,16 +301,7 @@ export default function VersionScans({
           </a>
         )}
       </div>
-      <div
-        ref={boxRef}
-        onWheelCapture={() => {
-          moved.current = true;
-        }}
-        onTouchMoveCapture={() => {
-          moved.current = true;
-        }}
-        className="min-h-0 flex-1 bg-gray-100"
-      >
+      <div ref={boxRef} className="min-h-0 flex-1 bg-gray-100">
         {body}
       </div>
     </div>
