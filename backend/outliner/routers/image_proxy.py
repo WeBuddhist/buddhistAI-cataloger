@@ -17,6 +17,7 @@ from starlette.responses import StreamingResponse
 
 from user.models.user import User
 
+from author_identification.deps import require_author_identification_access
 from dedup.deps import require_dedup_access
 from outliner.deps import require_outliner_access
 
@@ -79,13 +80,15 @@ _image_bearer = HTTPBearer(auto_error=False)
 def require_scan_access(
     creds: HTTPAuthorizationCredentials | None = Depends(_image_bearer),
 ) -> User:
-    """Outliner users (image sidebar) or Deduplicator users (scan panel)."""
-    try:
-        return require_outliner_access(creds)
-    except HTTPException as exc:
-        if exc.status_code != 403:
-            raise
-    return require_dedup_access(creds)
+    """Outliner users (image sidebar), Deduplicator users (scan panel) or Author
+    Identification users (Scans tab)."""
+    for require in (require_outliner_access, require_dedup_access):
+        try:
+            return require(creds)
+        except HTTPException as exc:
+            if exc.status_code != 403:
+                raise
+    return require_author_identification_access(creds)
 
 
 @router.get("/proxy/image")

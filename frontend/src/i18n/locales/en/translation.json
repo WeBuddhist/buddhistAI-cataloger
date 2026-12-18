@@ -959,7 +959,8 @@
         "body": "Its match is about {{at}} of the way into text {{long}}.",
         "show": "Show it in text {{long}}",
         "barStart": "Start of text {{long}}",
-        "barEnd": "End of text {{long}}",        "sizes": "Text {{short}}: {{shortN}} syllables · Text {{long}}: {{longN}} syllables",
+        "barEnd": "End of text {{long}}",
+        "sizes": "Text {{short}}: {{shortN}} syllables · Text {{long}}: {{longN}} syllables",
         "approx": "An approximate place, from BDRC's alignment of the two texts."
       },
       "showDetails": "Show similarity details",
@@ -2381,6 +2382,31 @@
         "failed": "BDRC refused it",
         "superseded": "replaced before it was sent"
       }
+    },
+    "scans": {
+      "page": "Page {{n}} of {{total}}",
+      "pageFailed": "Could not load this page from BDRC.",
+      "retry": "Try again",
+      "loadFailed": "Could not load the scans from BDRC.",
+      "noPages": "BDRC lists no pages for these scans.",
+      "none": "BDRC has no scans of this version.",
+      "goToPage": "Go to page",
+      "openOnBdrc": "Open on BDRC",
+      "textStart": "Start of text",
+      "textEnd": "End of text",
+      "firstPage": "First page",
+      "lastPage": "Last page",
+      "finding": "Finding the text in the scans…",
+      "fromBook": "Scans of the printed book",
+      "fromBookTitle": "This version is a typed e-text with no scans of its own; these are the scans of the printed book it was typed from.",
+      "volume": "Volume",
+      "pickVolume": "Choose…",
+      "chooseVolume": "BDRC does not say which volume of the book this text is in. Choose a volume above.",
+      "textPages": "Text: pages {{from}}–{{to}}",
+      "textPagesApprox": "Text: about pages {{from}}–{{to}}",
+      "textFrom": "Text starts on page {{from}}",
+      "textFromApprox": "Text starts about page {{from}}",
+      "textPagesApproxTitle": "Found by matching the text's words in BDRC's OCR of these scans: it may be a page off."
     }
   }
 }

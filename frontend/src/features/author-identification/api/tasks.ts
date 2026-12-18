@@ -7,6 +7,7 @@ import type { AnswerPerson, AuthorAnswer, AuthorTask, ExtractedName, SavedAnswer
 import { isSkipReason, isUnknownAuthor, roleForApi, roleOfCode, UNKNOWN_REASON, unknownReasonOf } from '../guidelines';
 import { cleanName, findName, hasTibetan, wylieToTibetan } from '../utils';
 import { tr } from '../i18n';
+import { scanGroupOf } from '@/features/dedup/api/scans';
 
 const BASE = `${API_URL}/author-identification`;
 
@@ -32,6 +33,11 @@ interface ApiVersion {
   collection_title_bo: string | null;
   author_name_bo: string | null;
   image_url: string | null;
+  volume_id?: string | null;
+  rep_id?: string | null;
+  etext_source?: string | null;
+  cstart?: number | null;
+  cend?: number | null;
 }
 
 interface ApiEdition {
@@ -95,6 +101,14 @@ function versionOf(v: ApiVersion): TextVersion {
     title: tibetan(v.bdrc_title_bo ?? v.title_bo),
     nameInVersion: v.author_name_bo,
     scansUrl: v.image_url,
+    scanGroup: scanGroupOf({ image_url: v.image_url, volume_id: v.volume_id ?? null }),
+    inVolume: {
+      rep_id: v.rep_id ?? null,
+      volume_id: v.volume_id ?? null,
+      etext_source: v.etext_source ?? null,
+      cstart: v.cstart ?? null,
+      cend: v.cend ?? null,
+    },
     base: v.role === 'base',
   };
 }

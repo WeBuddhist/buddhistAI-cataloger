@@ -52,7 +52,7 @@ export async function fetchVolume(id: string, opts?: { signal?: AbortSignal }): 
  * position is only a last resort on them.
  */
 export async function locateText(
-  card: WitnessCard,
+  card: Pick<WitnessCard, 'rep_id' | 'volume_id' | 'etext_source'>,
   source: TextSource | undefined,
   text: string,
   getVolume: (id: string) => Promise<Volume>,
@@ -86,7 +86,7 @@ export async function locateText(
 
 // BDRC can hold several OCR versions of one volume: the text's own version when there is
 // one, then the same OCR as the text, then a reviewed one.
-function versionRank(v: VolumeSummary, card: WitnessCard): number {
+function versionRank(v: VolumeSummary, card: Pick<WitnessCard, 'volume_id' | 'etext_source'>): number {
   if (v.id === card.volume_id) return 0;
   if (v.etext_source === card.etext_source) return 1;
   return v.status === 'reviewed' ? 2 : 3;

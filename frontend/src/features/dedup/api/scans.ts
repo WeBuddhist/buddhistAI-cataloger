@@ -27,13 +27,17 @@ export function imageGroupOf(imageUrl: string | null | undefined): string | null
 }
 
 /**
- * The image group of a text's scans. BDRC's `image_url` drops the end of some ids (NLM
- * volumes: `I1NLM3651` for `I1NLM3651_001`), and only the full one has scans; `volume_id`
- * carries it for those volumes.
+ * The image group of a text's scans. BDRC's `image_url` drops the end of some ids (NLM and
+ * other one-volume works: `I1NLM3651` for `I1NLM3651_001`), and only the full one has scans;
+ * `volume_id` carries it for those, alone (`I1NLM3651_001`) or inside an OCR volume's id
+ * (`W0TTBBC0015_I0TTBBC0015_001_b8cd18_paddleocr_v2`).
  */
 export function scanGroupOf(card: Pick<WitnessCard, 'image_url' | 'volume_id'>): string | null {
   const group = imageGroupOf(card.image_url);
-  return group && card.volume_id?.startsWith(`${group}_`) ? card.volume_id : group;
+  if (!group) return null;
+  // Image group ids are letters, digits, `_` and `-` only (see imageGroupOf): safe in a pattern.
+  const full = new RegExp(`(?:^|_)(${group}_\\d{3})(?:_|$)`).exec(card.volume_id ?? '');
+  return full ? full[1] : group;
 }
 
 /**
@@ -105,7 +109,7 @@ export async function fetchOutlinePlace(mwId: string, opts?: { signal?: AbortSig
 }
 
 /** A purl resource's JSON-LD; null when it is missing or cannot be read. */
-async function fetchJsonLd(id: string, signal?: AbortSignal): Promise<unknown> {
+export async function fetchJsonLd(id: string, signal?: AbortSignal): Promise<unknown> {
   try {
     const res = await fetch(`https://purl.bdrc.io/resource/${id}.jsonld`, {
       signal,
@@ -119,7 +123,7 @@ async function fetchJsonLd(id: string, signal?: AbortSignal): Promise<unknown> {
 }
 
 /** The first object anywhere in a JSON-LD document that `test` accepts. */
-function findNode(value: unknown, test: (node: Record<string, unknown>) => boolean): Record<string, unknown> | null {
+export function findNode(value: unknown, test: (node: Record<string, unknown>) => boolean): Record<string, unknown> | null {
   if (Array.isArray(value)) {
     for (const v of value) {
       const found = findNode(v, test);
@@ -137,7 +141,7 @@ function findNode(value: unknown, test: (node: Record<string, unknown>) => boole
 }
 
 /** A whole number stored under `key` anywhere in the document: `2`, `"2"` or `{"@value": "2"}`. */
-function numberIn(value: unknown, key: string): number | null {
+export function numberIn(value: unknown, key: string): number | null {
   const node = findNode(value, (n) => key in n);
   let raw = node?.[key];
   if (Array.isArray(raw)) raw = raw[0];

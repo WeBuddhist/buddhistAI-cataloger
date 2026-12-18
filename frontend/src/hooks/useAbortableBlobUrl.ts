@@ -17,17 +17,53 @@ export type UseAbortableBlobUrlOptions = {
   getFallbackFetchHeaders?: () => Promise<HeadersInit | undefined>
 }
 
+// Pages already loaded are kept (up to KEEP_BYTES, the least recently shown dropped first),
+// so a page scrolled away and back, or shown again, appears at once instead of reloading.
+const KEEP_BYTES = 200 * 1024 * 1024
+const kept = new Map<string, { url: string; bytes: number }>()
+let keptBytes = 0
+
+/** The kept object URL for `src`, marked as just used. */
+function takeKept(src: string | null): string | null {
+  if (!src) return null
+  const entry = kept.get(src)
+  if (!entry) return null
+  kept.delete(src)
+  kept.set(src, entry)
+  return entry.url
+}
+
+function keep(src: string, url: string, bytes: number) {
+  const old = kept.get(src)
+  if (old) {
+    kept.delete(src)
+    keptBytes -= old.bytes
+    if (old.url !== url) URL.revokeObjectURL(old.url)
+  }
+  kept.set(src, { url, bytes })
+  keptBytes += bytes
+  // Never the page just loaded, even if it alone is over the limit.
+  for (const [key, entry] of kept) {
+    if (keptBytes <= KEEP_BYTES || key === src) break
+    kept.delete(key)
+    keptBytes -= entry.bytes
+    URL.revokeObjectURL(entry.url)
+  }
+}
+
 /**
- * Fetches a URL into a blob object URL and revokes it when `src` changes or on unmount.
- * AbortController cancels the network request when the consuming component unmounts
- * (e.g. react-window row scrolled away) or when `fetchEnabled` becomes false.
+ * Fetches a URL into a blob object URL. Loaded pages are kept (see KEEP_BYTES), so the same
+ * `src` shown again needs no fetch. AbortController cancels the network request when the
+ * consuming component unmounts (e.g. react-window row scrolled away) or when `fetchEnabled`
+ * becomes false.
  */
 export function useAbortableBlobUrl(
   src: string | null,
   options?: UseAbortableBlobUrlOptions
 ): string | null {
   const fetchEnabled = options?.fetchEnabled !== false
-  const [objectUrl, setObjectUrl] = useState<string | null>(null)
+  // A kept page is shown from the first render, without a loading flash.
+  const [objectUrl, setObjectUrl] = useState<string | null>(() => takeKept(src))
   const prevSrcRef = useRef<string | null>(null)
   /** `src` for which `objectUrl` was last created successfully — avoids refetch when `fetchEnabled` flips (e.g. scroll pause). */
   const blobSrcRef = useRef<string | null>(null)
@@ -38,23 +74,19 @@ export function useAbortableBlobUrl(
   getFallbackFetchHeadersRef.current = options?.getFallbackFetchHeaders
 
   useEffect(() => {
+    // Object URLs belong to the kept pages and are freed there, never here.
     if (!src) {
       prevSrcRef.current = null
       blobSrcRef.current = null
-      setObjectUrl((u) => {
-        if (u) URL.revokeObjectURL(u)
-        return null
-      })
+      setObjectUrl(null)
       return
     }
 
     const prev = prevSrcRef.current
-    if (prev != null && prev !== src) {
-      blobSrcRef.current = null
-      setObjectUrl((u) => {
-        if (u) URL.revokeObjectURL(u)
-        return null
-      })
+    if (prev !== src) {
+      const keptUrl = takeKept(src)
+      blobSrcRef.current = keptUrl ? src : null
+      setObjectUrl(keptUrl)
     }
     prevSrcRef.current = src
   }, [src])
@@ -93,15 +125,10 @@ export function useAbortableBlobUrl(
 
       if (!blob || cancelled || ac.signal.aborted) return
       const u = URL.createObjectURL(blob)
-      if (cancelled || requestSrc !== prevSrcRef.current) {
-        URL.revokeObjectURL(u)
-        return
-      }
+      keep(requestSrc, u, blob.size)
+      if (cancelled || requestSrc !== prevSrcRef.current) return
       blobSrcRef.current = requestSrc
-      setObjectUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev)
-        return u
-      })
+      setObjectUrl(u)
     })()
 
     return () => {
@@ -109,16 +136,6 @@ export function useAbortableBlobUrl(
       ac.abort()
     }
   }, [src, fetchEnabled, fallbackSrc])
-
-  useEffect(() => {
-    return () => {
-      blobSrcRef.current = null
-      setObjectUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev)
-        return null
-      })
-    }
-  }, [])
 
   return objectUrl
 }
