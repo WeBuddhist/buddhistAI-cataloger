@@ -44,6 +44,8 @@ export default function VersionScans({
   const seenFirst = useRef(0);
   seenFirst.current = seen.first;
   const hidden = useRef(false);
+  // The page the list is about to open at, if it has not opened yet.
+  const openTarget = useRef<number | null>(null);
   const [jump, setJump] = useState('');
   const bdrcUrl = bdrcViewerUrl(imageGroup);
 
@@ -62,7 +64,7 @@ export default function VersionScans({
       setBox({ width: Math.floor(width), height: Math.floor(height) });
       if (hidden.current) {
         hidden.current = false;
-        const index = seenFirst.current;
+        const index = openTarget.current ?? seenFirst.current;
         requestAnimationFrame(() => listRef.current?.scrollToRow({ index, align: 'start' }));
       }
     });
@@ -119,14 +121,28 @@ export default function VersionScans({
 
   const listShown = imageWidth > 0 && pages.length > 0 && ready;
   const start = range?.start ?? null;
-  // Before the first paint of the list, so its opening pages are never shown (or loaded)
-  // only to be left.
-  const opened = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    if (!listShown || opened.current === shown) return;
-    opened.current = shown;
-    if (start != null) showScan(start);
-  }, [listShown, shown, start, showScan]);
+  // The list opens at the text's first page. Just after it appears it cannot be scrolled yet
+  // (react-window sets up its scroll element a moment later), so it stays invisible, is
+  // tried again each frame until it can scroll, jumps, and shows itself on the next frame:
+  // page 1 is never seen first.
+  const [openedAt, setOpenedAt] = useState<string | null>(null);
+  const opening = listShown && openedAt !== shown;
+  openTarget.current = opening ? start : null;
+  useEffect(() => {
+    if (!opening) return;
+    if (start == null) {
+      setOpenedAt(shown);
+      return;
+    }
+    let frame = requestAnimationFrame(function tryOpen() {
+      const list = listRef.current;
+      if (list?.element && list.element.clientHeight > 0) {
+        list.scrollToRow({ index: start, align: 'start' });
+        frame = requestAnimationFrame(() => setOpenedAt(shown));
+      } else frame = requestAnimationFrame(tryOpen);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [opening, start, shown, listRef]);
 
   // The image a page's row asks for (see PageRow): the same URL, so a page loaded ahead is
   // the one shown.
@@ -204,7 +220,7 @@ export default function VersionScans({
       <List
         key={imageGroup}
         listRef={listRef}
-        className="h-full [scrollbar-gutter:stable]"
+        className={`h-full [scrollbar-gutter:stable] ${opening ? 'invisible' : ''}`}
         rowCount={pages.length}
         rowHeight={rowHeight}
         rowComponent={PageRow}
