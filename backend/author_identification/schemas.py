@@ -203,6 +203,9 @@ class TaskPersonOut(BaseModel):
 class TaskListOut(BaseModel):
     total: int
     rows: list[TaskRowOut]
+    # Every matching text in order ("batch/item"), not just this page: Previous / Next on a text
+    # go through all of them.
+    ids: list[str]
     # For the filters: every batch, and everyone who gave a current answer or holds a text.
     batches: list[str]
     people: list[TaskPersonOut]

@@ -78,6 +78,8 @@ export interface AdminTaskQuery {
 export interface AdminTaskList {
   total: number;
   rows: AdminTaskRow[];
+  /** Every matching text in order ("batch/item"), not just this page. */
+  ids: string[];
   /** For the filters: every batch, and everyone who gave a current answer or holds a text. */
   batches: string[];
   people: { user_id: string; name: string }[];

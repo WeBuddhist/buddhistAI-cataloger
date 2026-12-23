@@ -35,7 +35,7 @@ const idOf = (row: AdminTaskRow) => `${row.batch_id}/${row.item_id}`;
 
 /** Every text of every batch: searched by item ID or title, filtered, sorted. All of it lives in
  * the address, so Back from a text returns to the same view; a row opens the text, and Previous /
- * Next there go through this page's texts. */
+ * Next there go through every text that matches, in this order, not only this page's. */
 export default function AdminTasks() {
   const t = useT();
   const navigate = useNavigate();
@@ -85,7 +85,8 @@ export default function AdminTasks() {
   const rows = list.data?.rows ?? [];
   const total = list.data?.total ?? 0;
   const from: FromList = {
-    ids: rows.map(idOf),
+    // The whole filtered list, so Previous / Next on a text go past the end of this page.
+    ids: list.data?.ids ?? rows.map(idOf),
     back: { to: location.pathname + location.search, label: t('admin.nav.tasks') },
   };
   const open = (row: AdminTaskRow) => void navigate(adminTextPath(idOf(row)), { state: from });

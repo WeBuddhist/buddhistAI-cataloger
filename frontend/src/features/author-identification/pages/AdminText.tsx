@@ -27,7 +27,7 @@ function AdminTextPage() {
   const me = useAuthorIdMe();
   const { batchId = '', itemId = '' } = useParams<{ batchId: string; itemId: string }>();
   const textId = `${batchId}/${itemId}`;
-  // Opened from a person's texts: Previous / Next go through them. Opened by its address: alone.
+  // Opened from a list (a person's texts, or Tasks): Previous / Next go through it. Opened by its address: alone.
   const from = useLocation().state as FromList | null;
   const admin = isAuthorIdAdmin(me.data);
   const task = useTask(textId);

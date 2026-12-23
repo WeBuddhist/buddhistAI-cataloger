@@ -342,6 +342,7 @@ def all_tasks(db: Session, f: TaskFilters, offset: int, limit: int) -> TaskListO
             answered_by=names.get(t.answer.user_id) if t.answer else None,
             assigned_to=names.get(t.holder) if t.holder and not t.answer else None,
         ) for t in page],
+        ids=[f"{t.item['batch_id']}/{t.item['item_id']}" for t in tasks],
         batches=batches,
         people=sorted(({"user_id": u, "name": names.get(u, u)} for u in people), key=lambda p: p["name"].lower()),
     )
