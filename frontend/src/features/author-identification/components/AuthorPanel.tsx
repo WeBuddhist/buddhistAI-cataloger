@@ -487,7 +487,7 @@ function ChosenPersons({
   const t = useT();
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between gap-2">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <h3 className="text-sm font-semibold text-gray-900">{t('panel.personsTitle', { count: persons.length })}</h3>
         {onAddNotInBdrc && (
           <button type="button" onClick={onAddNotInBdrc} className={`inline-flex items-center gap-1 text-xs ${LINK}`}>
@@ -510,7 +510,7 @@ function ChosenPersons({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-1 grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+            <div className="mt-1 grid grid-cols-1 items-center gap-x-3 gap-y-1 min-[400px]:grid-cols-[max-content_minmax(0,1fr)] min-[400px]:gap-y-2">
               <RolePicker
                 id={`role-${i}`}
                 value={p.role}
