@@ -209,12 +209,12 @@ export function AnswerSummary({ answer: given }: Readonly<{ answer: ApiAnswer }>
           {answer.persons.map((p) => (
             <li key={`${p.inBdrc ? p.personId : p.name}|${p.role}|${p.roleOther ?? ''}`} className="text-gray-900">
               {p.inBdrc ? (
-                <a href={bdrcPage(p.personId)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-medium hover:text-blue-700 hover:underline">
+                <a href={bdrcPage(p.personId)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-monlam text-sm leading-relaxed hover:text-blue-700 hover:underline">
                   {p.name}
                 </a>
               ) : (
-                <span className="font-medium">
-                  {p.name} <span className="text-xs font-normal text-gray-500">({t('tasks.notInBdrc')})</span>
+                <span>
+                  <span className="font-monlam text-sm leading-relaxed">{p.name}</span> <span className="text-xs font-normal text-gray-500">({t('tasks.notInBdrc')})</span>
                 </span>
               )}
               <span className="text-xs text-gray-500">
@@ -226,7 +226,8 @@ export function AnswerSummary({ answer: given }: Readonly<{ answer: ApiAnswer }>
           ))}
         </ul>
       )}
-      {answer.note && <p className="text-xs text-gray-500 italic">{answer.note}</p>}
+      {/* A line per name found, as written; in the Tibetan font (not slanted), as the names are. */}
+      {answer.note && <p className="font-monlam text-xs leading-relaxed break-words whitespace-pre-line text-gray-600">{answer.note}</p>}
     </div>
   );
 }

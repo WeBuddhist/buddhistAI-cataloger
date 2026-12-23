@@ -88,22 +88,29 @@ function History({ answers }: Readonly<{ answers: AnswerBy[] }>) {
       {answers.length === 0 ? (
         <p className="mt-1 text-gray-600">{t('adminText.none')}</p>
       ) : (
-        <ol className="mt-2 max-h-40 space-y-2 overflow-y-auto pr-2">
+        // On wider screens one set of columns for every answer, each as wide as its words: who and
+        // when, then the answer in the rest. On a phone each answer stacks.
+        <ol className="mt-2 max-h-56 space-y-2 overflow-y-auto pr-2 sm:grid sm:grid-cols-[max-content_minmax(0,1fr)] sm:gap-x-8 sm:gap-y-2 sm:space-y-0 lg:gap-x-12">
           {answers.map((a, i) => (
-            <li key={a.id} className={`flex flex-wrap gap-x-4 gap-y-1 rounded-md px-3 py-2 ${i === 0 ? 'bg-white ring-1 ring-amber-200' : ''}`}>
-              <div className="w-56 shrink-0">
-                <div className="font-medium text-gray-900">
-                  {a.user_name || a.user_email || a.user_id}
+            <li
+              key={a.id}
+              className={`flex flex-col gap-1.5 rounded-md px-3 py-2.5 sm:col-span-2 sm:px-4 sm:grid sm:grid-cols-subgrid ${i === 0 ? 'bg-white ring-1 ring-amber-200' : ''}`}
+            >
+              <div className="min-w-0 sm:max-w-sm">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <span className="font-medium text-gray-900">{a.user_name || a.user_email || a.user_id}</span>
                   {i === 0 && (
-                    <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-800 ring-1 ring-green-200 ring-inset">
+                    <span className="rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-green-800 ring-1 ring-green-200 ring-inset">
                       {t('adminText.current')}
                     </span>
                   )}
                 </div>
-                <div className="text-xs text-gray-500">
-                  {utc(a.decided_at).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                <div className="mt-0.5 text-xs text-gray-500">
+                  <span className="whitespace-nowrap">
+                    {utc(a.decided_at).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                  </span>
                   {' · '}
-                  <span className={SYNC_STYLE[a.sync_state] ?? 'text-gray-500'} title={a.last_error ?? undefined}>
+                  <span className={`whitespace-nowrap ${SYNC_STYLE[a.sync_state] ?? 'text-gray-500'}`} title={a.last_error ?? undefined}>
                     {t(`adminText.sync.${a.sync_state}`, { defaultValue: a.sync_state })}
                   </span>
                 </div>
