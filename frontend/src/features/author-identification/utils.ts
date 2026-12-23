@@ -100,6 +100,66 @@ export function withoutTitles(name: string): string {
   return rest.length >= 2 ? rest.join('་') : syllables.join('་');
 }
 
+const TITLE_SYLLABLES = new Set(TITLES.flat());
+
+/** Whether `part`'s syllables come, in order and together, in `whole`'s. */
+const within = (part: string[], whole: string[]) =>
+  part.length > 0 && whole.some((_, i) => part.every((s, k) => whole[i + k] === s));
+
+/**
+ * The names found, put together when they are one person written differently: one's name
+ * (titles left out) is part of the other's ("ནམ་མཁའ་དཔལ" and "ཤཱཀྱའི་དགེ་སློང་ནམ་མཁའ་དཔལ").
+ * Each group keeps the order of the names; groups come in the order of their first name.
+ */
+export function groupNames(names: string[]): string[][] {
+  const cores = names.map((n) => syllablesOf(withoutTitles(n)));
+  const group = names.map((_, i) => i);
+  const root = (i: number): number => {
+    let r = i;
+    while (group[r] !== r) r = group[r];
+    return r;
+  };
+  names.forEach((_, i) => {
+    for (let j = 0; j < i; j += 1) {
+      if (within(cores[i], cores[j]) || within(cores[j], cores[i])) group[root(i)] = root(j);
+    }
+  });
+  const groups = new Map<number, string[]>();
+  names.forEach((n, i) => groups.set(root(i), [...(groups.get(root(i)) ?? []), n]));
+  return [...groups.values()];
+}
+
+/**
+ * The words of the names that tell one person from another of the same name: not the name
+ * itself, not a title, not a colophon word. "དེ་མོ་ཧོ་ཐོག་ཐུ་བློ་བཟང་…" → ["དེ", "མོ"]: a place, a
+ * family, a seat.
+ */
+export function telling(names: string[]): string[] {
+  const words = new Set<string>();
+  for (const name of names) {
+    const core = new Set(syllablesOf(withoutTitles(name)));
+    for (const s of syllablesOf(cleanName(name))) {
+      // "མཚོའི" is "མཚོ", the name's own syllable with "of" written on.
+      const own = core.has(s) || (s.endsWith('འི') && core.has(s.slice(0, -2)));
+      if (!own && !TITLE_SYLLABLES.has(s) && !ENDINGS.has(s)) words.add(s);
+    }
+  }
+  return [...words];
+}
+
+/** BDRC's persons with the most telling words in their name first; otherwise in BDRC's order. */
+export function rankByTelling<P extends { nameBo: string }>(persons: P[], words: string[]): P[] {
+  if (words.length === 0) return persons;
+  const score = (p: P) => {
+    const own = new Set(syllablesOf(p.nameBo));
+    return words.filter((w) => own.has(w)).length;
+  };
+  return persons.map((p, i) => ({ p, i, s: score(p) })).sort((a, b) => b.s - a.s || a.i - b.i).map((x) => x.p);
+}
+
+/** Whether two names are one person written differently, as groupNames puts them. */
+export const samePerson = (a: string, b: string) => groupNames([a, b]).length === 1;
+
 /** A person of an answer: name and BDRC id, or the name and "not in BDRC". */
 export const personLabel = (p: AnswerPerson): string =>
   p.inBdrc ? tr('answer.personLabel', { name: p.name, id: p.personId }) : tr('answer.notInBdrcLabel', { name: p.name });

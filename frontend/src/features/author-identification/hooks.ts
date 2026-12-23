@@ -4,6 +4,7 @@ import {
   queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   keepPreviousData,
@@ -115,6 +116,11 @@ export function useClaimTexts() {
   });
 }
 
+// BDRC's search sometimes answers 500 for a moment (often when several searches go at once);
+// asked again a little later it answers. Annotators would read an error as "not in BDRC", so
+// every search of BDRC's persons tries again on its own, 2, 4 and 8 seconds later.
+const BDRC_RETRY = { retry: 3, retryDelay: (attempt: number) => 1000 * 2 ** attempt } as const;
+
 /** BDRC persons with this name; nothing is asked while it is empty. */
 export const usePersonSearch = (name: string) =>
   useInfiniteQuery({
@@ -126,26 +132,31 @@ export const usePersonSearch = (name: string) =>
       return last.persons.length > 0 && loaded < last.total ? loaded : undefined;
     },
     enabled: name.length > 0,
+    ...BDRC_RETRY,
   });
 
-/** BDRC's persons for a name found in the text, looked up on their own; kept while the text is open. */
-export const useNameLookup = (name: string, enabled: boolean) =>
-  useQuery({
+const lookupOptions = (name: string, enabled: boolean) =>
+  queryOptions({
     queryKey: keys.lookup(name),
     queryFn: ({ signal }) => lookupName(name, signal),
     enabled: enabled && name.length > 0,
     staleTime: 30 * 60_000,
-    // BDRC's search sometimes answers 500 when several names are looked up at once; it
-    // answers again a moment later.
-    retry: 3,
-    retryDelay: (attempt) => 1000 * 2 ** attempt,
+    ...BDRC_RETRY,
   });
+
+/** BDRC's persons for a name found in the text, looked up on their own; kept while the text is open. */
+export const useNameLookup = (name: string, enabled: boolean) => useQuery(lookupOptions(name, enabled));
+
+/** The same, for several names at once (one shared cache with useNameLookup). */
+export const useNameLookups = (names: string[], enabled: boolean) =>
+  useQueries({ queries: names.map((name) => lookupOptions(name, enabled)) });
 
 export const useNameSuggestions = (name: string, enabled: boolean) =>
   useQuery({
     queryKey: keys.suggestions(name),
     queryFn: ({ signal }) => suggestNames(name, signal),
     enabled,
+    ...BDRC_RETRY,
   });
 
 /** Every report of a person who has two BDRC ids. */

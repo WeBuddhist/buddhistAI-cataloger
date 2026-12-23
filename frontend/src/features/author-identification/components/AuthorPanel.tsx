@@ -1,15 +1,17 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronRight, Loader2, Plus, ScrollText, Search, X } from 'lucide-react';
+import { useId, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Circle, Loader2, NotebookPen, Plus, ScrollText, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CONFIDENCE, confidenceHint, PERSON_ROLES, roleLabel, skipHint, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
-import { useNameLookup, usePersonSearch, useSaveAnswer } from '../hooks';
+import { useNameLookup, useNameLookups, usePersonSearch, useSaveAnswer } from '../hooks';
 import type { AnswerPerson, AuthorAnswer, BdrcPerson, NameCandidate, SavedAnswer, TextVersion } from '../types';
-import { cleanName, FIELD, personLabel, sameName } from '../utils';
+import { cleanName, FIELD, groupNames, personLabel, rankByTelling, sameName, samePerson, telling } from '../utils';
 import PersonSearch from './PersonSearch';
+import { Trans } from 'react-i18next';
 import { useT } from '../i18n';
 import { useToolScope } from '../tibetan';
 
@@ -28,6 +30,28 @@ const LINK = 'cursor-pointer font-medium text-blue-600 underline-offset-2 hover:
 
 /** Who, in which role: the same person may not be twice in one role. */
 const keyOf = (p: AnswerPerson) => `${p.inBdrc ? p.personId : p.name}|${p.role}`;
+
+/** The names found for one person (spellings of one person together), and what tells them apart in BDRC. */
+interface NameGroup {
+  /** Its first name: what is looked up, and what the note says. */
+  key: string;
+  names: string[];
+  candidates: NameCandidate[];
+  words: string[];
+}
+
+/** The answers to "Who is this?" that are written into the note (the fourth, another person, is added instead). */
+type NameMark = 'same' | 'mentioned' | 'unsure';
+
+/** What the annotator did about a person found: added them, answered in the note, or nothing yet. */
+type NameStatus = { kind: 'added' } | { kind: 'noted'; line: string; mark: NameMark } | { kind: 'open' };
+
+/** A line of the note about a name found starts with the name, so it can be found and taken back. */
+const notePrefix = (name: string) => `${cleanName(name)} — `;
+// The languages a "Who is this?" line in the note may be in (any other falls back to English).
+const NOTE_LANGUAGES = ['en', 'bo'];
+const NOTE_WRITTEN_IN = 'bo';
+const noteLineOf =(note: string, name: string) => note.split('\n').find((l) => l.startsWith(notePrefix(name)));
 
 export default function AuthorPanel({
   taskId,
@@ -114,6 +138,86 @@ export default function AuthorPanel({
     setNoteOpen(false);
   };
 
+  // The names found, one entry per person, each looked up in BDRC on its own (only while
+  // choosing persons), and whether the annotator has dealt with it: added the person, or
+  // said in the note who it is.
+  const choosing = kind === 'person';
+  const groups = useMemo<NameGroup[]>(
+    () =>
+      groupNames(candidates.map((c) => c.name)).map((names) => ({
+        key: names[0],
+        names,
+        candidates: names.flatMap((n) => candidates.filter((c) => c.name === n)),
+        words: telling(names),
+      })),
+    [candidates],
+  );
+  const lookups = useNameLookups(groups.map((g) => g.key), choosing);
+  const statuses: NameStatus[] = groups.map((g, i) => {
+    const found = lookups[i]?.data?.persons ?? [];
+    const added = persons.some((p) => (p.inBdrc ? found.some((f) => f.id === p.personId) : g.names.some((n) => samePerson(n, p.name))));
+    if (added) return { kind: 'added' };
+    const line = noteLineOf(note, g.key);
+    if (!line) return { kind: 'open' };
+    const said = line.slice(notePrefix(g.key).length);
+    // Written in the language the screen was in then, and kept so: read in either.
+    const saidAs = (key: string) => NOTE_LANGUAGES.some((lng) => said === t(key, { lng }));
+    let mark: NameMark = 'same';
+    if (saidAs('names.noteMentioned')) mark = 'mentioned';
+    else if (saidAs('names.noteUnsure')) mark = 'unsure';
+    return { kind: 'noted', line, mark };
+  });
+  const openGroups = groups.filter((_, i) => statuses[i].kind === 'open');
+
+  // "The same person as …" says who, when there is one person to say: name and BDRC id as they came.
+  const only = persons.length === 1 ? persons[0] : null;
+  const sameLabel = only && (only.inBdrc ? `${only.name} (${only.personId})` : only.name);
+  const withoutLine = (current: string, name: string) =>
+    current
+      .split('\n')
+      .filter((l) => !l.startsWith(notePrefix(name)))
+      .join('\n');
+  // An answer written into the note replaces the one before for that name.
+  // Written in Tibetan whatever the screen's language, so BDRC gets these lines in one language
+  // (as annotators write their notes); lines from before are still read in either.
+  const markName = (name: string, what: NameMark) => {
+    const lng = NOTE_WRITTEN_IN;
+    let said = t('names.noteUnsure', { lng });
+    if (what === 'mentioned') said = t('names.noteMentioned', { lng });
+    if (what === 'same') said = sameLabel ? t('names.noteSame', { person: sameLabel, lng }) : t('names.noteSameAny', { lng });
+    const line = `${notePrefix(name)}${said}`;
+    setNote((current) => {
+      const rest = withoutLine(current, name);
+      return rest.trim() ? `${rest.trimEnd()}\n${line}` : line;
+    });
+    setNoteOpen(true);
+    setAnother((keys) => keys.filter((k) => k !== name));
+  };
+  // "Another person who worked on this text": nothing written; the person is added instead.
+  const [another, setAnother] = useState<string[]>([]);
+  const chooseAnother = (name: string) => {
+    setNote((current) => withoutLine(current, name));
+    setAnother((keys) => (keys.includes(name) ? keys : [...keys, name]));
+  };
+  // The answer chosen again: taken back, its note line too, and the name is open again.
+  const clearName = (name: string) => {
+    setNote((current) => withoutLine(current, name));
+    setAnother((keys) => keys.filter((k) => k !== name));
+  };
+  const picking: Picking = {
+    pickedIds,
+    onPick: pick,
+    onMark: markName,
+    onAnother: chooseAnother,
+    onClear: clearName,
+    isAnother: (name) => another.includes(name),
+    sameLabel: persons.length > 0 ? (sameLabel ?? '') : null,
+  };
+
+  // Before saving, every person found is answered for: those not yet, when Submit was
+  // pressed, are asked about in a box (kept in it while being answered).
+  const [checking, setChecking] = useState<string[] | null>(null);
+
   const keys = persons.map(keyOf);
   const twice = new Set(keys).size !== keys.length;
   const roleMissing = persons.some((p) => p.role === 'other' && !p.roleOther?.trim());
@@ -141,6 +245,12 @@ export default function AuthorPanel({
   else if (answering && roleMissing) missing = t('panel.missingRoleOther');
   else if (answering && twice) missing = t('panel.samePersonTwice');
   else if (answering && sureMissing) missing = t(persons.length > 1 ? 'panel.missingConfidenceEach' : 'panel.missingConfidence');
+
+  // Any person found not yet dealt with is asked about first.
+  const trySubmit = () => {
+    if (choosing && openGroups.length > 0) setChecking(openGroups.map((g) => g.key));
+    else void submit();
+  };
 
   const submit = async () => {
     if (!answer) return;
@@ -207,12 +317,13 @@ export default function AuthorPanel({
     <section aria-label={t('panel.author')} className="flex h-full min-h-0 flex-col bg-white">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
         <NamesFound
-          candidates={candidates}
+          groups={groups}
+          statuses={statuses}
           versions={versions}
           searched={kind === 'person' ? searched : ''}
           onSearch={onSearch}
           // Persons are picked here only in the search step, as in the search below.
-          picking={kind === 'person' ? { pickedIds, onPick: pick } : undefined}
+          picking={choosing ? picking : undefined}
           onShowEvidence={onShowEvidence}
           onShowVersion={onShowVersion}
           onShowVersions={onShowVersions}
@@ -317,13 +428,36 @@ export default function AuthorPanel({
               className="h-10 flex-1 cursor-pointer bg-green-600 text-white hover:bg-green-700"
               disabled={!answer || save.isPending}
               title={missing || undefined}
-              onClick={submit}
+              onClick={trySubmit}
             >
               {save.isPending ? t('panel.saving') : t(kind === 'skipped' ? 'panel.skipText' : 'panel.submit')}
             </Button>
           </div>
         </div>
       )}
+
+      <NameCheckDialog
+        open={checking != null}
+        onClose={() => setChecking(null)}
+        groups={groups.filter((g) => checking?.includes(g.key))}
+        statuses={statuses.filter((_, i) => checking?.includes(groups[i].key))}
+        picking={picking}
+        onSearchAll={(query) => {
+          setChecking(null);
+          onSearch(query);
+        }}
+        note={note}
+        onNoteChange={(text) => {
+          setNote(text);
+          setNoteOpen(true);
+        }}
+        ready={Boolean(answer)}
+        saving={save.isPending}
+        onSave={() => {
+          setChecking(null);
+          void submit();
+        }}
+      />
     </section>
   );
 }
@@ -619,15 +753,24 @@ function ConfidencePicker({ id, value, onChange }: Readonly<{ id: string; value:
   );
 }
 
-/** Adding persons straight from the names found: who is chosen, and how to add or take one back. */
+/** Dealing with the persons found, straight from their names: add one from BDRC, or answer "Who is this?" in the note. */
 interface Picking {
   pickedIds: string[];
   onPick: (person: BdrcPerson) => void;
+  onMark: (name: string, what: NameMark) => void;
+  /** "Another person who worked on this text" chosen: the BDRC matches to add from. */
+  onAnother: (name: string) => void;
+  isAnother: (name: string) => boolean;
+  /** The chosen answer to "Who is this?" taken back. */
+  onClear: (name: string) => void;
+  /** Once someone is chosen: who, for "The same person as …" ('' when several); null before. */
+  sameLabel: string | null;
 }
 
-/** The author names found in the text and its versions (BDRC's editions API), with where. */
+/** The author names found in the text and its versions (BDRC's editions API), one entry per person, with where. */
 function NamesFound({
-  candidates,
+  groups,
+  statuses,
   versions,
   searched,
   onSearch,
@@ -636,41 +779,71 @@ function NamesFound({
   onShowVersion,
   onShowVersions,
 }: Readonly<{
-  candidates: NameCandidate[];
+  groups: NameGroup[];
+  statuses: NameStatus[];
   versions: TextVersion[];
   searched: string;
   onSearch: (name: string) => void;
-  /** Each name's BDRC persons are looked up and shown under it, to add in one click. */
+  /** Each person's BDRC matches are looked up and shown, to add in one click, with what was done about them. */
   picking?: Picking;
   onShowEvidence: (evidence: string) => void;
   onShowVersion: (versionId: string) => void;
   onShowVersions: () => void;
 }>) {
   const t = useT();
+  const done = statuses.filter((s) => s.kind !== 'open').length;
+  let badge: ReactNode = null;
+  if (picking && groups.length > 0) {
+    const all = done === groups.length;
+    badge = (
+      <span className={`ml-auto rounded-full px-2 text-xs font-medium leading-5 ${all ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-900'}`}>
+        {t('names.checkedOf', { done, count: groups.length })}
+      </span>
+    );
+  } else if (groups.length > 1) {
+    badge = <span className="ml-auto rounded-full bg-amber-100 px-2 text-xs font-medium leading-5 text-amber-900">{t('names.people', { count: groups.length })}</span>;
+  }
   return (
     <div className="rounded-lg border border-gray-200 bg-white shadow-xs">
       <div className="flex items-center gap-2 border-b border-gray-100 px-3 py-2">
         <ScrollText className="h-4 w-4 text-gray-500" aria-hidden />
         <h2 className="text-sm font-semibold text-gray-900">{t('names.title')}</h2>
-        {candidates.length > 1 && (
-          <span className="ml-auto rounded-full bg-amber-100 px-2 text-xs font-medium leading-5 text-amber-900">{t('names.different', { count: candidates.length })}</span>
-        )}
+        {badge}
       </div>
-      {candidates.length > 0 ? (
+      {groups.length > 0 ? (
         <>
-          <ul className="divide-y divide-gray-100 px-3">
-            {candidates.map((c) => (
-              <Candidate
-                key={c.name}
-                candidate={c}
-                versions={versions}
-                searched={searched === c.name}
-                onSearch={() => onSearch(c.name)}
-                onSearchAll={onSearch}
-                picking={picking}
-                onShowEvidence={onShowEvidence}
-                onShowVersion={onShowVersion}
-              />
+          <ul className="divide-y divide-gray-200 px-3">
+            {groups.map((g, i) => (
+              <li key={g.key} className="py-2.5">
+                {(picking || g.names.length > 1) && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    {picking && <StatusLabel status={statuses[i]} />}
+                    {g.names.length > 1 && (
+                      <span className="rounded-full bg-gray-100 px-2 text-xs leading-5 text-gray-600">{t('names.spellings', { count: g.names.length })}</span>
+                    )}
+                  </div>
+                )}
+                <div className={g.names.length > 1 ? 'divide-y divide-dashed divide-gray-200' : ''}>
+                  {g.candidates.map((c) => (
+                    <Candidate
+                      key={c.name}
+                      candidate={c}
+                      versions={versions}
+                      searched={searched === c.name}
+                      onSearch={() => onSearch(c.name)}
+                      onShowEvidence={onShowEvidence}
+                      onShowVersion={onShowVersion}
+                    />
+                  ))}
+                </div>
+                {picking && (
+                  <>
+                    <BdrcMatches name={g.key} words={g.words} picking={picking} onSearchAll={onSearch} />
+                    {/* Before anyone is chosen, these are the matches to choose the author from. */}
+                    {picking.sameLabel != null && statuses[i].kind !== 'added' && <WhoIsThis name={g.key} status={statuses[i]} picking={picking} />}
+                  </>
+                )}
+              </li>
             ))}
           </ul>
           <p className="border-t border-gray-100 px-3 py-1.5 text-xs text-gray-500">{t('names.caution')}</p>
@@ -688,17 +861,104 @@ function NamesFound({
   );
 }
 
+/** Whether a person found is answered for yet: added, answered in the note, or not yet. */
+function StatusLabel({ status }: Readonly<{ status: NameStatus }>) {
+  const t = useT();
+  if (status.kind === 'added') {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700">
+        <Check className="h-3.5 w-3.5" aria-hidden /> {t('names.statusAdded')}
+      </span>
+    );
+  }
+  if (status.kind === 'noted') {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-medium text-blue-700">
+        <NotebookPen className="h-3.5 w-3.5" aria-hidden /> {t('names.statusNoted')}
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700">
+      <Circle className="h-3.5 w-3.5" aria-hidden /> {t('names.statusOpen')}
+    </span>
+  );
+}
+
+type WhoAnswer = 'another' | NameMark;
+
+/**
+ * "Who is this?" for a person found not added, as one question with four plain answers.
+ * Another person who worked on the text is added from the BDRC matches (with a role); the
+ * other three are written into the note, one line for the name, changed by choosing again.
+ */
+function WhoIsThis({
+  name,
+  status,
+  picking,
+  matches,
+}: Readonly<{
+  name: string;
+  status: NameStatus;
+  picking: Picking;
+  /** Where the BDRC matches are shown for "another person": here (in the box), or above (in the panel). */
+  matches?: ReactNode;
+}>) {
+  const t = useT();
+  const id = useId();
+  let selected: WhoAnswer | null = null;
+  if (status.kind === 'noted') selected = status.mark;
+  else if (picking.isAnother(name)) selected = 'another';
+  const choose = (answer: WhoAnswer) => (answer === 'another' ? picking.onAnother(name) : picking.onMark(name, answer));
+  const same = picking.sameLabel ? t('who.same', { person: picking.sameLabel }) : t('who.sameAny');
+  const options: { id: WhoAnswer; label: string; hint?: string }[] = [
+    { id: 'another', label: t('who.another'), hint: t('who.anotherHint') },
+    { id: 'same', label: same },
+    { id: 'mentioned', label: t('who.mentioned'), hint: t('who.mentionedHint') },
+    { id: 'unsure', label: t('who.unsure'), hint: t('who.unsureHint') },
+  ];
+  return (
+    <fieldset className="mt-2 rounded-md border border-amber-200 bg-amber-50/40 px-2.5 pt-1 pb-2">
+      <legend className="px-1 text-sm font-semibold text-gray-900">{t('who.title')}</legend>
+      {options.map((o) => (
+        <div key={o.id}>
+          <label className="flex cursor-pointer items-start gap-2 rounded px-1 py-1 hover:bg-white">
+            <input
+              type="radio"
+              name={`who-${id}`}
+              checked={selected === o.id}
+              onChange={() => choose(o.id)}
+              // A radio cannot be unticked; clicking the chosen answer again takes it back.
+              onClick={() => selected === o.id && picking.onClear(name)}
+              className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-blue-600"
+            />
+            <span className="min-w-0">
+              <span className="block break-words text-sm text-gray-900">{o.label}</span>
+              {o.hint && <span className="block text-xs text-gray-500">{o.hint}</span>}
+            </span>
+          </label>
+          {o.id === 'another' && selected === 'another' && (
+            <div className="mb-1 ml-7">
+              <p className="text-xs text-blue-700">{t(matches ? 'who.anotherBelow' : 'who.anotherAbove')}</p>
+              {matches}
+            </div>
+          )}
+        </div>
+      ))}
+    </fieldset>
+  );
+}
+
 const CHIP = 'cursor-pointer rounded-md border px-2 text-xs font-medium leading-6 transition-colors';
 const IN_TEXT = `${CHIP} border-emerald-200 bg-emerald-50 text-emerald-800 hover:border-emerald-400`;
 const IN_VERSION = `${CHIP} border-gray-300 bg-white text-gray-700 hover:border-blue-400 hover:text-blue-700`;
 
+/** One way the name is written, with a quote around it and where it was found. */
 function Candidate({
   candidate,
   versions,
   searched,
   onSearch,
-  onSearchAll,
-  picking,
   onShowEvidence,
   onShowVersion,
 }: Readonly<{
@@ -707,9 +967,6 @@ function Candidate({
   /** The results below are for it. */
   searched: boolean;
   onSearch: () => void;
-  /** All of BDRC's results for a form of the name, in the search below. */
-  onSearchAll: (query: string) => void;
-  picking?: Picking;
   onShowEvidence: (evidence: string) => void;
   onShowVersion: (versionId: string) => void;
 }>) {
@@ -723,7 +980,7 @@ function Candidate({
     return index < 0 ? [] : [{ id: versions[index].id, number: index + 1 }];
   });
   return (
-    <li className="py-2">
+    <div className="py-1.5">
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1 break-words font-monlam text-lg leading-loose text-gray-900">{name}</span>
         {!searched && (
@@ -751,18 +1008,35 @@ function Candidate({
         ))}
         {!inText && inVersions.length > 0 && <span className="text-xs text-gray-500">{t('names.notInText')}</span>}
       </div>
-      {picking && <BdrcMatches name={name} picking={picking} onSearchAll={onSearchAll} />}
-    </li>
+    </div>
   );
 }
 
-// Enough to choose from at a glance; the rest are one click away in the search.
+// Enough to choose from at a glance; the rest are one click away.
 const MATCHES_SHOWN = 3;
 
-/** The BDRC persons for a name found, looked up without asking, each to add (or take back) in one click. */
-function BdrcMatches({ name, picking, onSearchAll }: Readonly<{ name: string; picking: Picking; onSearchAll: (query: string) => void }>) {
+/**
+ * The BDRC persons for a name found, looked up without asking, each to add (or take back) in
+ * one click. Those whose name has the words that tell the person apart (a place, a family)
+ * come first. "See all" goes to the search below; in the box at Submit (inline), where that
+ * search is out of reach, it opens the whole list right there, a page at a time, under a
+ * search box of its own, filled with the name looked up, for another form of the name.
+ */
+function BdrcMatches({
+  name,
+  words,
+  picking,
+  onSearchAll,
+  inline = false,
+}: Readonly<{ name: string; words: string[]; picking: Picking; onSearchAll: (query: string) => void; inline?: boolean }>) {
   const t = useT();
   const lookup = useNameLookup(name, true);
+  const [expanded, setExpanded] = useState(false);
+  // Inline only: what is typed in the box (null: the name looked up), and what was searched.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [searched, setSearched] = useState<string | null>(null);
+  // The whole list, only once asked for (the same search, and cache, as the search below).
+  const all = usePersonSearch(searched ?? (expanded && lookup.data ? lookup.data.query : ''));
   if (lookup.isPending) {
     return (
       <p className="mt-1.5 flex items-center gap-1.5 text-xs text-gray-500">
@@ -770,50 +1044,260 @@ function BdrcMatches({ name, picking, onSearchAll }: Readonly<{ name: string; pi
       </p>
     );
   }
-  if (lookup.isError) return <p className="mt-1.5 text-xs text-red-700">{t('names.lookupFailed')}</p>;
-  const { query, total, persons } = lookup.data;
-  if (total === 0) return <p className="mt-1.5 text-xs text-gray-500">{t('names.noMatch')}</p>;
+  if (lookup.isError && !inline) return <p className="mt-1.5 text-xs text-red-700">{t('names.lookupFailed')}</p>;
+  const query = lookup.data?.query ?? cleanName(name);
+  const total = lookup.data?.total ?? 0;
+  const persons = lookup.data?.persons ?? [];
+  if (total === 0 && !inline) return <p className="mt-1.5 text-xs text-gray-500">{t('names.noMatch')}</p>;
+
+  const box = typed ?? query;
+  const find = (e: FormEvent) => {
+    e.preventDefault();
+    const text = cleanName(box);
+    if (!text) return;
+    // The name looked up again: back to its matches.
+    if (text === query) {
+      setSearched(null);
+      setExpanded(true);
+    } else {
+      setSearched(text);
+    }
+  };
+  const searchBox = inline && (
+    <form onSubmit={find} className="mb-2 flex gap-2">
+      <Input
+        value={box}
+        onChange={(e) => setTyped(e.target.value)}
+        lang="bo"
+        aria-label={t('search.find')}
+        className={`h-8 flex-1 bg-white font-monlam text-base md:text-base ${FIELD}`}
+      />
+      <Button type="submit" size="sm" variant="outline" className="h-8 cursor-pointer bg-white" disabled={!cleanName(box)}>
+        <Search /> {t('search.find')}
+      </Button>
+    </form>
+  );
+
+  // Another form of the name searched: its results, a page at a time.
+  if (searched != null) {
+    const found = all.data?.pages.flatMap((page) => page.persons) ?? [];
+    const foundTotal = all.data?.pages[0]?.total ?? 0;
+    return (
+      <div className="mt-2 rounded-md border border-gray-200 bg-gray-50/70 px-2.5 py-2">
+        {searchBox}
+        {all.isPending && (
+          <p className="flex items-center gap-1.5 text-xs text-gray-500">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> {t('search.searching')}
+          </p>
+        )}
+        {all.isError && found.length === 0 && <p className="text-xs text-red-700">{t('names.lookupFailed')}</p>}
+        {all.isSuccess && foundTotal === 0 && (
+          <p className="text-xs text-gray-600">
+            <Trans t={t} i18nKey="search.nobody" values={{ name: searched }} components={{ name: <span className="font-monlam text-sm text-gray-900" /> }} />{' '}
+            {t('names.tryShorter')}
+          </p>
+        )}
+        {found.length > 0 && (
+          <>
+            <ul className="max-h-72 divide-y divide-gray-200/70 overflow-y-auto pr-1">
+              {found.map((p) => (
+                <MatchRow key={p.id} person={p} picking={picking} />
+              ))}
+            </ul>
+            <MoreRow shown={found.length} total={foundTotal} list={all} />
+          </>
+        )}
+      </div>
+    );
+  }
+
   // Found with a shorter form of the name: say which, so a wrong match can be told.
   const asFound = sameName(query, name);
+  const top = rankByTelling(persons, words).slice(0, MATCHES_SHOWN);
+  // Opened: the top ones first, then the rest in BDRC's order as pages load.
+  const rest = expanded ? (all.data?.pages.flatMap((page) => page.persons) ?? []).filter((p) => !top.some((x) => x.id === p.id)) : [];
   return (
     <div className="mt-2 rounded-md border border-gray-200 bg-gray-50/70 px-2.5 py-2">
-      <p className="mb-1 text-xs text-gray-500">
-        {asFound ? t('names.matches') : <>{t('names.matchesFor')} <span className="font-monlam text-sm text-gray-700">{query}</span></>}
-      </p>
-      <ul className="divide-y divide-gray-200/70">
-        {persons.slice(0, MATCHES_SHOWN).map((p) => {
-          const added = picking.pickedIds.includes(p.id);
-          return (
-            <li key={p.id} className="flex items-center gap-2 py-1.5">
-              <div className="min-w-0 flex-1">
-                <div className="break-words font-monlam text-base leading-relaxed text-gray-900">{p.nameBo}</div>
-                <div className="text-xs text-gray-500">
-                  {p.id}
-                  {p.dates && <> · {p.dates}</>}
-                </div>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                aria-pressed={added}
-                aria-label={t(added ? 'names.removeName' : 'names.addName', { name: p.nameBo })}
-                title={added ? t('names.removeName', { name: p.nameBo }) : undefined}
-                onClick={() => picking.onPick(p)}
-                className={`h-7 shrink-0 cursor-pointer text-xs ${
-                  added ? 'border-green-300 bg-green-50 text-green-800 hover:bg-green-100' : 'bg-white text-blue-700 hover:bg-blue-50'
-                }`}
-              >
-                {added ? <Check /> : <Plus />} {t(added ? 'names.added' : 'names.add')}
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
-      {total > MATCHES_SHOWN && (
-        <button type="button" onClick={() => onSearchAll(query)} className={`mt-1 text-xs ${LINK}`}>
-          {t('names.seeAll', { count: total })}
+      {searchBox}
+      {lookup.isError && <p className="text-xs text-red-700">{t('names.lookupFailed')}</p>}
+      {total === 0 && !lookup.isError && <p className="text-xs text-gray-600">{t('names.noMatch')}</p>}
+      {total > 0 && (
+        <>
+          <p className="mb-1 text-xs text-gray-500">
+            {asFound ? t('names.matches') : <>{t('names.matchesFor')} <span className="font-monlam text-sm text-gray-700">{query}</span></>}
+          </p>
+          <ul className={`divide-y divide-gray-200/70 ${expanded ? 'max-h-72 overflow-y-auto pr-1' : ''}`}>
+            {[...top, ...rest].map((p) => (
+              <MatchRow key={p.id} person={p} picking={picking} />
+            ))}
+          </ul>
+          {expanded ? (
+            <MoreRow shown={top.length + rest.length} total={total} list={all} onFewer={() => setExpanded(false)} />
+          ) : (
+            total > MATCHES_SHOWN && (
+              <button type="button" onClick={() => (inline ? setExpanded(true) : onSearchAll(query))} className={`mt-1 text-xs ${LINK}`}>
+                {t('names.seeAll', { count: total })}
+              </button>
+            )
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Under a list opened in full: how many of how many, the next page, and back to the few. */
+function MoreRow({
+  shown,
+  total,
+  list,
+  onFewer,
+}: Readonly<{ shown: number; total: number; list: ReturnType<typeof usePersonSearch>; onFewer?: () => void }>) {
+  const t = useT();
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      <span className="text-gray-500">{t('names.shownOf', { shown, total })}</span>
+      {list.isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin text-gray-400" aria-hidden />}
+      {list.isError && <span className="text-red-700">{t('names.lookupFailed')}</span>}
+      {list.hasNextPage && !list.isFetching && (
+        <button type="button" onClick={() => void list.fetchNextPage()} className={LINK}>
+          {t('names.showMore')}
+        </button>
+      )}
+      {onFewer && (
+        <button type="button" onClick={onFewer} className={LINK}>
+          {t('names.showFewer')}
         </button>
       )}
     </div>
+  );
+}
+
+/** One BDRC person to add, or, added, to take back. */
+function MatchRow({ person: p, picking }: Readonly<{ person: BdrcPerson; picking: Picking }>) {
+  const t = useT();
+  const added = picking.pickedIds.includes(p.id);
+  return (
+    <li className="flex items-center gap-2 py-1.5">
+      <div className="min-w-0 flex-1">
+        <div className="break-words font-monlam text-base leading-relaxed text-gray-900">{p.nameBo}</div>
+        <div className="text-xs text-gray-500">
+          {p.id}
+          {p.dates && <> · {p.dates}</>}
+        </div>
+      </div>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-pressed={added}
+        aria-label={t(added ? 'names.removeName' : 'names.addName', { name: p.nameBo })}
+        title={added ? t('names.removeName', { name: p.nameBo }) : undefined}
+        onClick={() => picking.onPick(p)}
+        className={`h-7 shrink-0 cursor-pointer text-xs ${
+          added ? 'border-green-300 bg-green-50 text-green-800 hover:bg-green-100' : 'bg-white text-blue-700 hover:bg-blue-50'
+        }`}
+      >
+        {added ? <Check /> : <Plus />} {t(added ? 'names.added' : 'names.add')}
+      </Button>
+    </li>
+  );
+}
+
+/**
+ * On Submit, while a person found is not answered for: those persons, each with "Who is this?".
+ * They stay in the box once answered, so the answer can still be changed; it saves once all are.
+ */
+function NameCheckDialog({
+  open,
+  onClose,
+  groups,
+  statuses,
+  picking,
+  onSearchAll,
+  note,
+  onNoteChange,
+  ready,
+  saving,
+  onSave,
+}: Readonly<{
+  open: boolean;
+  onClose: () => void;
+  /** The persons found not answered for when Submit was pressed. */
+  groups: NameGroup[];
+  statuses: NameStatus[];
+  picking: Picking;
+  onSearchAll: (query: string) => void;
+  /** The answer's note, the same as in the panel: the lines of "Who is this?" show here as they are written. */
+  note: string;
+  onNoteChange: (note: string) => void;
+  /** The answer is complete (each person added has a role and how sure). */
+  ready: boolean;
+  saving: boolean;
+  onSave: () => void;
+}>) {
+  const t = useT();
+  const scope = useToolScope();
+  const noteId = useId();
+  const left = statuses.filter((s) => s.kind === 'open').length;
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className={`${scope} flex max-h-[90dvh] flex-col gap-0 overflow-hidden bg-white p-0 sm:max-w-lg`}>
+        <div className="border-b border-gray-200 px-4 py-4 pr-12 sm:px-5">
+          <DialogTitle className="text-base font-semibold">{t('check.title')}</DialogTitle>
+          <DialogDescription className="mt-1 text-sm text-gray-600">{t('check.description')}</DialogDescription>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
+          <ul className="divide-y divide-gray-200">
+            {groups.map((g, i) => (
+              <li key={g.key} className="py-3">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                  <span className="text-xs text-gray-500">{t('who.intro')}</span>
+                  <StatusLabel status={statuses[i]} />
+                </div>
+                {g.names.map((n) => (
+                  <div key={n} className="break-words font-monlam text-lg leading-loose text-gray-900">
+                    {n}
+                  </div>
+                ))}
+                {statuses[i].kind === 'added' ? null : (
+                  <WhoIsThis
+                    name={g.key}
+                    status={statuses[i]}
+                    picking={picking}
+                    matches={<BdrcMatches name={g.key} words={g.words} picking={picking} onSearchAll={onSearchAll} inline />}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+          <div className="border-t border-gray-200 pt-3 pb-1 text-sm">
+            <label htmlFor={noteId} className="mb-1 block font-medium text-gray-700">
+              {t('check.note')}
+            </label>
+            <Textarea
+              id={noteId}
+              rows={3}
+              value={note}
+              onChange={(e) => onNoteChange(e.target.value)}
+              placeholder={t('check.notePlaceholder')}
+              className={`font-monlam text-base md:text-base ${FIELD}`}
+            />
+            <p className="mt-1 text-xs text-gray-500">{t('check.noteHint')}</p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-gray-200 px-4 py-3 sm:px-5">
+          <span className="text-xs text-gray-500">{left > 0 ? t('check.left', { count: left }) : !ready && t('check.backHint')}</span>
+          {left === 0 && ready ? (
+            <Button className="h-9 cursor-pointer bg-green-600 text-white hover:bg-green-700" disabled={saving} onClick={onSave}>
+              {t('check.save')}
+            </Button>
+          ) : (
+            <Button variant="outline" className="h-9 cursor-pointer bg-white" onClick={onClose}>
+              {t('check.back')}
+            </Button>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
