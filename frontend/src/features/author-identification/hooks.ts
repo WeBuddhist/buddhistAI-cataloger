@@ -8,7 +8,7 @@ import {
   useQueryClient,
   keepPreviousData,
 } from '@tanstack/react-query';
-import { fetchAnnotatorTasks, fetchAnnotators, fetchAnswerHistory, fetchOverview, type Period } from './api/admin';
+import { fetchAdminTasks, fetchAnnotatorTasks, fetchAnnotators, fetchAnswerHistory, fetchOverview, type AdminTaskQuery, type Period } from './api/admin';
 import { decideDuplicate, fetchDuplicates, removeDuplicate, reportDuplicate } from './api/duplicates';
 import { fetchNames, fetchPersonImage, fetchPersonRecord, fetchTerms, isTerm, termFallback } from './api/personRecord';
 import { fetchPersonWorks } from './api/personWorks';
@@ -26,6 +26,7 @@ const keys = {
   overview: [...root, 'admin', 'overview'] as const,
   annotators: (period: Period) => [...root, 'admin', 'annotators', period] as const,
   annotatorTasks: (userId: string) => [...root, 'admin', 'annotator-tasks', userId] as const,
+  allTasks: (query: AdminTaskQuery) => [...root, 'admin', 'all-tasks', query] as const,
   answerHistory: (id: string) => [...root, 'admin', 'answer-history', id] as const,
   admin: [...root, 'admin'] as const,
   task: (id: string) => [...root, 'task', id] as const,
@@ -140,6 +141,10 @@ export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: fe
 /** Each person's work in the period; refreshed every minute while open. */
 export const useAnnotators = (period: Period) =>
   useQuery({ queryKey: keys.annotators(period), queryFn: () => fetchAnnotators(period), refetchInterval: 60_000, placeholderData: keepPreviousData });
+
+/** One page of every text of every batch; the last page stays shown while the next loads. */
+export const useAdminTasks = (query: AdminTaskQuery) =>
+  useQuery({ queryKey: keys.allTasks(query), queryFn: () => fetchAdminTasks(query), placeholderData: keepPreviousData });
 
 /** One person's texts; refreshed every minute while open. */
 export const useAnnotatorTasks = (userId: string) =>

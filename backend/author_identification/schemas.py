@@ -178,6 +178,28 @@ class SyncHealthOut(BaseModel):
     failed: list[AnswerOut]
 
 
+class TaskRowOut(BaseModel):
+    """One text of any batch, as the admins' Tasks list shows it."""
+
+    batch_id: str
+    item_id: int
+    title: str | None
+    # open: not handed to anyone yet; in_progress: handed out, no answer yet; answered:
+    # persons given; skipped: "I don't know" or a rejected text. An answer given at BDRC
+    # directly, not here, reads as answered with no answer.
+    status: Literal["open", "in_progress", "answered", "skipped"]
+    # The text's current (newest) answer saved here, and who gave it.
+    answer: AnswerOut | None
+    answered_by: str | None
+    # Who holds it, while in progress.
+    assigned_to: str | None
+
+
+class TaskListOut(BaseModel):
+    total: int
+    rows: list[TaskRowOut]
+
+
 class MyTextOut(BaseModel):
     """One of my texts: who holds it here, and BDRC's item (null if BDRC no longer lists it)."""
 

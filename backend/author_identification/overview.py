@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any
 
@@ -20,6 +23,8 @@ from author_identification.schemas import (
     BatchProgressOut,
     OverviewOut,
     PersonProgressOut,
+    TaskListOut,
+    TaskRowOut,
     WorkTotalsOut,
 )
 from user.models.user import User
@@ -277,3 +282,90 @@ def overview(db: Session) -> OverviewOut:
         working=sum(1 for p in everyone if p.given + p.answered + p.skipped > 0),
         people=len(everyone),
     )
+
+
+
+# Every text's batch, title and BDRC status, by item ID; read from BDRC at most every few minutes.
+_INDEX_TTL_S = 300
+_PAGE = 100
+_index: dict[str, Any] = {"at": 0.0, "items": {}}
+_index_lock = threading.Lock()
+
+
+def all_tasks(db: Session, q: str, offset: int, limit: int) -> TaskListOut:
+    """Every text of every batch, by item ID (BDRC's, unique across batches), with its current
+    answer here and who gave it, or who holds it. q: an item ID, or part of a title or batch."""
+    items = sorted(_items_index().values(), key=lambda it: it["item_id"])
+    q = q.strip().lstrip("#").strip()
+    if q.isdigit():
+        items = [it for it in items if it["item_id"] == int(q)]
+    elif q:
+        low = q.lower()
+        items = [it for it in items if low in (it["title"] or "").lower() or low in it["batch_id"].lower()]
+
+    current: dict[Key, AuthorAnswer] = {}
+    for a in db.scalars(select(AuthorAnswer).order_by(*repo.NEWEST_FIRST)):
+        current.setdefault((a.batch_id, a.item_id), a)
+    holding = {(a.batch_id, a.item_id): a.user_id for a in db.scalars(
+        select(AuthorAssignment).where(AuthorAssignment.completed_at.is_(None)))}
+
+    page = items[offset:offset + limit]
+    names = _user_names(db, {current[k].user_id for k in _keys(page) if k in current}
+                        | {holding[k] for k in _keys(page) if k in holding})
+    rows = []
+    for it in page:
+        key = (it["batch_id"], it["item_id"])
+        answer, holder = current.get(key), holding.get(key)
+        if answer:
+            status = _status(answer)
+        elif holder:
+            status = "in_progress"
+        else:
+            status = "answered" if it["status"] in _DONE_AT_BDRC else "open"
+        rows.append(TaskRowOut(
+            batch_id=it["batch_id"],
+            item_id=it["item_id"],
+            title=it["title"],
+            status=status,
+            answer=AnswerOut.model_validate(answer) if answer else None,
+            answered_by=names.get(answer.user_id) if answer else None,
+            assigned_to=names.get(holder) if holder and not answer else None,
+        ))
+    return TaskListOut(total=len(items), rows=rows)
+
+
+def _keys(items: list[dict[str, Any]]) -> list[Key]:
+    return [(it["batch_id"], it["item_id"]) for it in items]
+
+
+def _user_names(db: Session, user_ids: set[str]) -> dict[str, str]:
+    if not user_ids:
+        return {}
+    rows = db.execute(select(User.id, User.name, User.email).where(User.id.in_(user_ids))).all()
+    return {uid: name or email for uid, name, email in rows}
+
+
+def _items_index() -> dict[int, dict[str, Any]]:
+    with _index_lock:
+        if time.monotonic() - _index["at"] < _INDEX_TTL_S:
+            return _index["items"]
+        # BDRC takes about a second a call, however small: read every page of every batch at once.
+        pages = [(b["batch_id"], offset) for b in client.list_batches()
+                 for offset in range(0, max(1, b.get("n_items") or 0), _PAGE)]
+        with ThreadPoolExecutor(max_workers=min(16, len(pages))) as pool:
+            lists = list(pool.map(lambda p: (p[0], _page(*p)), pages))
+        items: dict[int, dict[str, Any]] = {}
+        for batch_id, batch_items in lists:
+            for it in batch_items:
+                items[it["item_id"]] = {
+                    "batch_id": batch_id,
+                    "item_id": it["item_id"],
+                    "title": (it.get("edition") or {}).get("title_bo"),
+                    "status": it.get("status") or "open",
+                }
+        _index.update(at=time.monotonic(), items=items)
+        return items
+
+
+def _page(batch_id: str, offset: int) -> list[dict[str, Any]]:
+    return client.list_items(batch_id, offset=offset, limit=_PAGE).get("items", [])

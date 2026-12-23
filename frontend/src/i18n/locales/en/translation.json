@@ -1872,7 +1872,8 @@
         "duplicates": "Duplicates",
         "users": "Users",
         "overview": "Overview",
-        "annotators": "Annotators"
+        "annotators": "Annotators",
+        "tasks": "Tasks"
       },
       "title": "Author Identification admin"
     },
@@ -2407,6 +2408,29 @@
       "textFrom": "Text starts on page {{from}}",
       "textFromApprox": "Text starts about page {{from}}",
       "textPagesApproxTitle": "Found by matching the text's words in BDRC's OCR of these scans: it may be a page off."
+    },
+    "adminTasks": {
+      "intro": "Every text of every batch. Search by item ID (as in a report) or by title. Click a text to open it; Previous / Next there go through this page.",
+      "search": "Item ID (e.g. 321) or title",
+      "loadFailed": "Couldn't load the texts: {{error}}",
+      "none": "No texts yet.",
+      "noMatch": "No text matches “{{q}}”.",
+      "col": {
+        "text": "Text",
+        "status": "Status",
+        "answer": "Answer",
+        "by": "Answered by"
+      },
+      "status": {
+        "open": "Not started",
+        "in_progress": "In progress",
+        "answered": "Answered",
+        "skipped": "Skipped"
+      },
+      "holds": "With {{name}}",
+      "range": "{{from}}–{{to}} of {{total}}",
+      "count_one": "{{count}} text",
+      "count_other": "{{count}} texts"
     }
   }
 }

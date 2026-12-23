@@ -44,6 +44,7 @@ from author_identification.schemas import (
     OverviewOut,
     PersonProgressOut,
     SyncHealthOut,
+    TaskListOut,
 )
 from core.database import get_db
 from user.models.user import User
@@ -284,6 +285,21 @@ def admin_annotator_tasks(user_id: str, db: Session = Depends(get_db)):
 def sync_health(db: Session = Depends(get_db)):
     """Answers per sending state, and the latest ones BDRC refused."""
     return repo.sync_health(db)
+
+
+@router.get("/admin/tasks", response_model=TaskListOut,
+            dependencies=[Depends(require_author_identification_admin)])
+def admin_tasks(
+    q: str = Query("", max_length=200, description="An item ID (321 or #321) or part of a title"),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    """Every text of every batch, by item ID, with its current answer and who gave it."""
+    try:
+        return overview.all_tasks(db, q, offset, limit)
+    except EditionsApiError as exc:
+        _bdrc_failed(exc)
 
 
 # --- Duplicate reports ---------------------------------------------------------------------

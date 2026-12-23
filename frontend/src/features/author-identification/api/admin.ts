@@ -42,6 +42,36 @@ export interface Overview {
 
 export const fetchOverview = () => request<Overview>('/admin/overview');
 
+/** open: not handed out yet; in_progress: handed out, no answer; answered; skipped. */
+export type AdminTaskStatus = 'open' | 'in_progress' | 'answered' | 'skipped';
+
+/** One text of any batch, as the Tasks list shows it. */
+export interface AdminTaskRow {
+  batch_id: string;
+  item_id: number;
+  title: string | null;
+  status: AdminTaskStatus;
+  /** Its current answer saved here, and who gave it; null when none (or given at BDRC directly). */
+  answer: ApiAnswer | null;
+  answered_by: string | null;
+  /** Who holds it, while in progress. */
+  assigned_to: string | null;
+}
+
+export interface AdminTaskQuery {
+  /** An item ID (321 or #321) or part of a title. */
+  q?: string;
+  offset: number;
+  limit: number;
+}
+
+/** Every text of every batch, by item ID: one page, and how many match. */
+export function fetchAdminTasks({ q, offset, limit }: AdminTaskQuery) {
+  const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+  if (q) params.set('q', q);
+  return request<{ total: number; rows: AdminTaskRow[] }>(`/admin/tasks?${params.toString()}`);
+}
+
 /** A period as ISO instants, `until` excluded; both unset = all time. */
 export interface Period {
   since?: string;
