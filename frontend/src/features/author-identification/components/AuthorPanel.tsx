@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronRight, Plus, ScrollText, Search, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Loader2, Plus, ScrollText, Search, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CONFIDENCE, confidenceHint, PERSON_ROLES, roleLabel, skipHint, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
-import { usePersonSearch, useSaveAnswer } from '../hooks';
+import { useNameLookup, usePersonSearch, useSaveAnswer } from '../hooks';
 import type { AnswerPerson, AuthorAnswer, BdrcPerson, NameCandidate, SavedAnswer, TextVersion } from '../types';
 import { cleanName, FIELD, personLabel, sameName } from '../utils';
 import PersonSearch from './PersonSearch';
@@ -211,6 +211,8 @@ export default function AuthorPanel({
           versions={versions}
           searched={kind === 'person' ? searched : ''}
           onSearch={onSearch}
+          // Persons are picked here only in the search step, as in the search below.
+          picking={kind === 'person' ? { pickedIds, onPick: pick } : undefined}
           onShowEvidence={onShowEvidence}
           onShowVersion={onShowVersion}
           onShowVersions={onShowVersions}
@@ -617,12 +619,19 @@ function ConfidencePicker({ id, value, onChange }: Readonly<{ id: string; value:
   );
 }
 
+/** Adding persons straight from the names found: who is chosen, and how to add or take one back. */
+interface Picking {
+  pickedIds: string[];
+  onPick: (person: BdrcPerson) => void;
+}
+
 /** The author names found in the text and its versions (BDRC's editions API), with where. */
 function NamesFound({
   candidates,
   versions,
   searched,
   onSearch,
+  picking,
   onShowEvidence,
   onShowVersion,
   onShowVersions,
@@ -631,6 +640,8 @@ function NamesFound({
   versions: TextVersion[];
   searched: string;
   onSearch: (name: string) => void;
+  /** Each name's BDRC persons are looked up and shown under it, to add in one click. */
+  picking?: Picking;
   onShowEvidence: (evidence: string) => void;
   onShowVersion: (versionId: string) => void;
   onShowVersions: () => void;
@@ -655,6 +666,8 @@ function NamesFound({
                 versions={versions}
                 searched={searched === c.name}
                 onSearch={() => onSearch(c.name)}
+                onSearchAll={onSearch}
+                picking={picking}
                 onShowEvidence={onShowEvidence}
                 onShowVersion={onShowVersion}
               />
@@ -684,6 +697,8 @@ function Candidate({
   versions,
   searched,
   onSearch,
+  onSearchAll,
+  picking,
   onShowEvidence,
   onShowVersion,
 }: Readonly<{
@@ -692,6 +707,9 @@ function Candidate({
   /** The results below are for it. */
   searched: boolean;
   onSearch: () => void;
+  /** All of BDRC's results for a form of the name, in the search below. */
+  onSearchAll: (query: string) => void;
+  picking?: Picking;
   onShowEvidence: (evidence: string) => void;
   onShowVersion: (versionId: string) => void;
 }>) {
@@ -733,6 +751,69 @@ function Candidate({
         ))}
         {!inText && inVersions.length > 0 && <span className="text-xs text-gray-500">{t('names.notInText')}</span>}
       </div>
+      {picking && <BdrcMatches name={name} picking={picking} onSearchAll={onSearchAll} />}
     </li>
+  );
+}
+
+// Enough to choose from at a glance; the rest are one click away in the search.
+const MATCHES_SHOWN = 3;
+
+/** The BDRC persons for a name found, looked up without asking, each to add (or take back) in one click. */
+function BdrcMatches({ name, picking, onSearchAll }: Readonly<{ name: string; picking: Picking; onSearchAll: (query: string) => void }>) {
+  const t = useT();
+  const lookup = useNameLookup(name, true);
+  if (lookup.isPending) {
+    return (
+      <p className="mt-1.5 flex items-center gap-1.5 text-xs text-gray-500">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> {t('names.lookingUp')}
+      </p>
+    );
+  }
+  if (lookup.isError) return <p className="mt-1.5 text-xs text-red-700">{t('names.lookupFailed')}</p>;
+  const { query, total, persons } = lookup.data;
+  if (total === 0) return <p className="mt-1.5 text-xs text-gray-500">{t('names.noMatch')}</p>;
+  // Found with a shorter form of the name: say which, so a wrong match can be told.
+  const asFound = sameName(query, name);
+  return (
+    <div className="mt-2 rounded-md border border-gray-200 bg-gray-50/70 px-2.5 py-2">
+      <p className="mb-1 text-xs text-gray-500">
+        {asFound ? t('names.matches') : <>{t('names.matchesFor')} <span className="font-monlam text-sm text-gray-700">{query}</span></>}
+      </p>
+      <ul className="divide-y divide-gray-200/70">
+        {persons.slice(0, MATCHES_SHOWN).map((p) => {
+          const added = picking.pickedIds.includes(p.id);
+          return (
+            <li key={p.id} className="flex items-center gap-2 py-1.5">
+              <div className="min-w-0 flex-1">
+                <div className="break-words font-monlam text-base leading-relaxed text-gray-900">{p.nameBo}</div>
+                <div className="text-xs text-gray-500">
+                  {p.id}
+                  {p.dates && <> · {p.dates}</>}
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-pressed={added}
+                aria-label={t(added ? 'names.removeName' : 'names.addName', { name: p.nameBo })}
+                title={added ? t('names.removeName', { name: p.nameBo }) : undefined}
+                onClick={() => picking.onPick(p)}
+                className={`h-7 shrink-0 cursor-pointer text-xs ${
+                  added ? 'border-green-300 bg-green-50 text-green-800 hover:bg-green-100' : 'bg-white text-blue-700 hover:bg-blue-50'
+                }`}
+              >
+                {added ? <Check /> : <Plus />} {t(added ? 'names.added' : 'names.add')}
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+      {total > MATCHES_SHOWN && (
+        <button type="button" onClick={() => onSearchAll(query)} className={`mt-1 text-xs ${LINK}`}>
+          {t('names.seeAll', { count: total })}
+        </button>
+      )}
+    </div>
   );
 }

@@ -2009,7 +2009,17 @@
       "showInText": "Show it in the text",
       "title": "Names found in the texts",
       "version": "Version {{n}}",
-      "writtenIn": "Written in"
+      "writtenIn": "Written in",
+      "add": "Add",
+      "added": "Added",
+      "addName": "Add {{name}}",
+      "removeName": "Remove {{name}}",
+      "matches": "In BDRC:",
+      "matchesFor": "In BDRC, as",
+      "seeAll": "See all {{count}} results",
+      "noMatch": "No match in BDRC. Use Search, or try a shorter form of the name.",
+      "lookingUp": "Looking in BDRC…",
+      "lookupFailed": "Couldn't look in BDRC."
     },
     "overview": {
       "allBatches": "All batches",

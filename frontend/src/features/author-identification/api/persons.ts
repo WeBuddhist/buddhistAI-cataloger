@@ -2,8 +2,8 @@
 // or fuzzy spelling changes nothing, hence suggestNames below.
 // To move to our backend later: keep the two exported functions and change what they call.
 import { msearch, type Hit as BdrcHit } from './bdrc';
-import { boDate, boDigits, cleanName, nameParts, trimLabel, wylieToTibetan } from '../utils';
-import type { BdrcPerson, NameSuggestion, PersonPage } from '../types';
+import { boDate, boDigits, cleanName, nameParts, trimLabel, withoutTitles, wylieToTibetan } from '../utils';
+import type { BdrcPerson, NameLookup, NameSuggestion, PersonPage } from '../types';
 
 export const PAGE_SIZE = 10;
 
@@ -90,4 +90,22 @@ export async function suggestNames(name: string, signal?: AbortSignal): Promise<
     if (some.length > 0) return some;
   }
   return [];
+}
+
+/**
+ * BDRC's persons for a name found in the text, without the annotator typing it: the name as
+ * found, else without its title and colophon words, else the longest shorter form that finds
+ * someone. Says which of them found the persons.
+ */
+export async function lookupName(name: string, signal?: AbortSignal): Promise<NameLookup> {
+  const asFound = cleanName(name);
+  const core = withoutTitles(asFound);
+  for (const query of new Set([asFound, core])) {
+    if (!query) continue;
+    const page = await searchPersons(query, 0, signal);
+    if (page.total > 0) return { query, ...page };
+  }
+  const [shorter] = await suggestNames(core, signal);
+  if (shorter) return { query: shorter.name, ...(await searchPersons(shorter.name, 0, signal)) };
+  return { query: core, total: 0, persons: [] };
 }

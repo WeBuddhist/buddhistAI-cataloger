@@ -83,6 +83,11 @@ export interface PersonPage {
   persons: BdrcPerson[];
 }
 
+/** BDRC's persons for a name found, and the form of the name that found them. */
+export interface NameLookup extends PersonPage {
+  query: string;
+}
+
 /** A shorter form of a name that does find someone. */
 export interface NameSuggestion {
   name: string;

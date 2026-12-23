@@ -12,7 +12,7 @@ import { fetchAdminTasks, fetchAnnotatorTasks, fetchAnnotators, fetchAnswerHisto
 import { decideDuplicate, fetchDuplicates, removeDuplicate, reportDuplicate } from './api/duplicates';
 import { fetchNames, fetchPersonImage, fetchPersonRecord, fetchTerms, isTerm, termFallback } from './api/personRecord';
 import { fetchPersonWorks } from './api/personWorks';
-import { searchPersons, suggestNames } from './api/persons';
+import { lookupName, searchPersons, suggestNames } from './api/persons';
 import { useActiveTimer } from '@/hooks/useActiveTimer';
 import { addActiveTime, claimTexts, fetchTask, fetchTasks, saveAnswer } from './api/tasks';
 import { fetchVersionDetails } from './api/versions';
@@ -38,6 +38,7 @@ const keys = {
   personImage: (wikidataId: string) => [...root, 'person-image', wikidataId] as const,
   persons: (name: string) => [...root, 'persons', name] as const,
   suggestions: (name: string) => [...root, 'suggestions', name] as const,
+  lookup: (name: string) => [...root, 'lookup', name] as const,
 };
 
 /** My texts with their answers. */
@@ -125,6 +126,19 @@ export const usePersonSearch = (name: string) =>
       return last.persons.length > 0 && loaded < last.total ? loaded : undefined;
     },
     enabled: name.length > 0,
+  });
+
+/** BDRC's persons for a name found in the text, looked up on their own; kept while the text is open. */
+export const useNameLookup = (name: string, enabled: boolean) =>
+  useQuery({
+    queryKey: keys.lookup(name),
+    queryFn: ({ signal }) => lookupName(name, signal),
+    enabled: enabled && name.length > 0,
+    staleTime: 30 * 60_000,
+    // BDRC's search sometimes answers 500 when several names are looked up at once; it
+    // answers again a moment later.
+    retry: 3,
+    retryDelay: (attempt) => 1000 * 2 ** attempt,
   });
 
 export const useNameSuggestions = (name: string, enabled: boolean) =>

@@ -68,6 +68,38 @@ export function nameParts(name: string): string[] {
   return [...parts].slice(0, MAX_PARTS);
 }
 
+// Titles written before a name ("the Buddhist monk …"), as syllables. BDRC has the name
+// without them, so a name with one finds nobody.
+const TITLES = [
+  'ཤཱཀྱའི་དགེ་སློང', 'ཤཀྱཱའི་དགེ་སློང', 'ཤཱཀྱའི་དགེ་སྦྱོང', 'ཤཱཀྱའི་བཙུན་པ', 'ཤཱཀྱའི',
+  'དགེ་སློང', 'དགེ་སྦྱོང', 'དགེ་བཤེས', 'བཙུན་པ', 'བཙུན་གཟུགས', 'བན་དྷེ', 'སློབ་དཔོན',
+  'མཁན་ཆེན', 'མཁན་པོ', 'བླ་མ', 'རྗེ་བཙུན', 'སློབ་འབངས', 'ཧོ་ཐོག་ཐུ',
+].map((title) => title.split('་'));
+// Words after a name in a colophon: "… wrote it", "… by".
+const ENDINGS = new Set(['བརྩམས', 'སྦྱར', 'མཛད', 'བྲིས', 'སྡེ', 'གིས', 'ཀྱིས', 'གྱིས', 'ཡིས', 'འིས', 'པའོ', 'བའོ']);
+
+/**
+ * The name without a title in front or colophon words behind, as BDRC would have it:
+ * "ཤཱཀྱའི་དགེ་སློང་བློ་བཟང་ཐུབ་བསྟན་འཇིགས་མེད་རྒྱ་མཚོའི་སྡེ" → "བློ་བཟང་ཐུབ་བསྟན་འཇིགས་མེད་རྒྱ་མཚོ".
+ * Left as it is when that would leave less than two syllables.
+ */
+export function withoutTitles(name: string): string {
+  const syllables = syllablesOf(cleanName(name));
+  let start = 0;
+  for (let i = 0; i < syllables.length; i += 1) {
+    for (const title of TITLES) {
+      const end = i + title.length;
+      if (end < syllables.length && title.every((s, k) => syllables[i + k] === s) && end > start) start = end;
+    }
+  }
+  let rest = syllables.slice(start);
+  while (rest.length > 2 && ENDINGS.has(rest.at(-1) ?? '')) rest = rest.slice(0, -1);
+  const last = rest.at(-1) ?? '';
+  // "རྒྱ་མཚོའི" → "རྒྱ་མཚོ": the ending of "his", written onto the name.
+  if (rest.length >= 2 && last.length > 2 && last.endsWith('འི')) rest = [...rest.slice(0, -1), last.slice(0, -2)];
+  return rest.length >= 2 ? rest.join('་') : syllables.join('་');
+}
+
 /** A person of an answer: name and BDRC id, or the name and "not in BDRC". */
 export const personLabel = (p: AnswerPerson): string =>
   p.inBdrc ? tr('answer.personLabel', { name: p.name, id: p.personId }) : tr('answer.notInBdrcLabel', { name: p.name });
