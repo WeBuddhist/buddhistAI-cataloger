@@ -2410,7 +2410,7 @@
       "textPagesApproxTitle": "Found by matching the text's words in BDRC's OCR of these scans: it may be a page off."
     },
     "adminTasks": {
-      "intro": "Every text of every batch. Search by item ID (as in a report) or by title. Click a text to open it; Previous / Next there go through this page.",
+      "intro": "Every text of every batch. Search by item ID (as in a report) or by title. Click a text to open it; Previous / Next there go through every text in this list.",
       "search": "Item ID (e.g. 321) or title",
       "loadFailed": "Couldn't load the texts: {{error}}",
       "none": "No texts yet.",

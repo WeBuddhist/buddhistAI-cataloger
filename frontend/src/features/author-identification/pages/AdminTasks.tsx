@@ -1,8 +1,9 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowDownUp, ArrowRight, Loader2, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SimplePagination } from '@/components/ui/simple-pagination';
 import type { AdminTaskAnswer, AdminTaskRow, AdminTaskSort, AdminTaskStatus } from '../api/admin';
 import { tibetan } from '../api/tasks';
@@ -15,7 +16,10 @@ import { adminTextPath, type FromList } from './adminFormat';
 const PAGE = 50;
 const TH = 'px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500';
 const TD = 'px-4 py-3 align-top';
-const SELECT = 'h-9 w-full cursor-pointer rounded-md border border-gray-300 bg-white px-2.5 text-sm text-gray-900';
+// The dropdowns can't hold an empty value, so "Any" stands for no filter.
+const ANY = '__any';
+// Search waits this long after the last key before it runs.
+const SEARCH_DELAY = 350;
 
 const STATUSES: AdminTaskStatus[] = ['open', 'in_progress', 'answered', 'skipped'];
 const ANSWERS: AdminTaskAnswer[] = ['bdrc', 'not_in_bdrc', 'unknown', 'rejected', 'none'];
@@ -55,19 +59,35 @@ export default function AdminTasks() {
     limit: PAGE,
   });
 
-  const [search, setSearch] = useState(get('q'));
-  useEffect(() => setSearch(params.get('q') ?? ''), [params]);
+  const q = get('q');
   const active = FILTER_KEYS.filter((k) => params.get(k));
   const [showFilters, setShowFilters] = useState(active.length > 0);
 
   // Any change other than the page starts again from the first page.
-  const set = (key: string, value: string) => {
-    const next = new URLSearchParams(params);
-    if (value) next.set(key, value);
-    else next.delete(key);
-    if (key !== 'page') next.delete('page');
-    setParams(next, { replace: true });
-  };
+  const set = useCallback(
+    (key: string, value: string) =>
+      setParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (value) next.set(key, value);
+          else next.delete(key);
+          if (key !== 'page') next.delete('page');
+          return next;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
+
+  // Search as you type, a moment after the last key; Enter searches at once.
+  const [search, setSearch] = useState(q);
+  useEffect(() => setSearch((s) => (s.trim() === q ? s : q)), [q]);
+  useEffect(() => {
+    const text = search.trim();
+    if (text === q) return;
+    const timer = setTimeout(() => set('q', text), SEARCH_DELAY);
+    return () => clearTimeout(timer);
+  }, [search, q, set]);
   const onSearch = (e: FormEvent) => {
     e.preventDefault();
     set('q', search.trim());
@@ -95,87 +115,92 @@ export default function AdminTasks() {
     <div className="space-y-3 py-6">
       <p className="text-sm text-gray-600">{t('adminTasks.intro')}</p>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <form onSubmit={onSearch} className="relative min-w-[14rem] flex-1 sm:max-w-md">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-gray-400" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <form onSubmit={onSearch} role="search" className="relative min-w-[14rem] flex-1 sm:max-w-md">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-gray-400" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('adminTasks.search')}
             aria-label={t('adminTasks.search')}
-            className={`h-9 pl-8 ${FIELD}`}
+            className={`h-9 pr-9 pl-9 ${FIELD}`}
           />
-        </form>
-        <Button
-          variant="outline"
-          className={`h-9 cursor-pointer ${showFilters ? 'bg-gray-100' : ''}`}
-          onClick={() => setShowFilters((v) => !v)}
-          aria-expanded={showFilters}
-        >
-          <SlidersHorizontal className="h-4 w-4" /> {t('adminTasks.filters')}
-          {active.length > 0 && (
-            <span className="ml-0.5 rounded-full bg-gray-900 px-1.5 text-[11px] font-medium leading-5 text-white">{active.length}</span>
+          {search && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                set('q', '');
+              }}
+              aria-label={t('adminTasks.remove')}
+              className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded-full p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           )}
-        </Button>
-        <label className="flex h-9 items-center gap-1.5 rounded-md border border-gray-300 bg-white pl-2.5 text-sm text-gray-600">
-          <ArrowDownUp className="h-4 w-4 shrink-0 text-gray-400" />
-          <span className="sr-only">{t('adminTasks.sort')}</span>
-          <select
-            value={sort}
-            onChange={(e) => set('sort', e.target.value === 'id' ? '' : e.target.value)}
-            className="h-full cursor-pointer rounded-md bg-transparent pr-2 text-sm text-gray-900 focus:outline-none"
+        </form>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {list.data && (
+            <span className="mr-1 text-sm text-gray-500 tabular-nums">{t('adminTasks.count', { count: total })}</span>
+          )}
+          <Button
+            variant="outline"
+            className={`h-9 cursor-pointer ${showFilters || active.length ? 'border-gray-400 bg-gray-50' : 'bg-white'}`}
+            onClick={() => setShowFilters((v) => !v)}
+            aria-expanded={showFilters}
           >
-            {SORTS.map((s) => (
-              <option key={s} value={s}>
-                {t(`adminTasks.sorts.${s}`)}
-              </option>
-            ))}
-          </select>
-        </label>
+            <SlidersHorizontal className="h-4 w-4" /> {t('adminTasks.filters')}
+            {active.length > 0 && (
+              <span className="ml-0.5 rounded-full bg-gray-900 px-1.5 text-[11px] font-medium leading-5 text-white">{active.length}</span>
+            )}
+          </Button>
+          <Select value={sort} onValueChange={(v) => set('sort', v === 'id' ? '' : v)}>
+            <SelectTrigger className="h-9 cursor-pointer bg-white" aria-label={t('adminTasks.sort')}>
+              <ArrowDownUp className="h-4 w-4 text-gray-400" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              {SORTS.map((s) => (
+                <SelectItem key={s} value={s} className="cursor-pointer">
+                  {t(`adminTasks.sorts.${s}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {showFilters && (
         <div className="grid grid-cols-1 gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 sm:grid-cols-2 lg:grid-cols-4">
-          <FilterField label={t('adminTasks.filter.batch')}>
-            <select className={SELECT} value={get('batch')} onChange={(e) => set('batch', e.target.value)}>
-              <option value="">{t('adminTasks.any')}</option>
-              {(list.data?.batches ?? []).map((b) => (
-                <option key={b} value={b}>
-                  {b}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-          <FilterField label={t('adminTasks.filter.status')}>
-            <select className={SELECT} value={get('status')} onChange={(e) => set('status', e.target.value)}>
-              <option value="">{t('adminTasks.any')}</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {t(`adminTasks.status.${s}`)}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-          <FilterField label={t('adminTasks.filter.answer')}>
-            <select className={SELECT} value={get('answer')} onChange={(e) => set('answer', e.target.value)}>
-              <option value="">{t('adminTasks.any')}</option>
-              {ANSWERS.map((a) => (
-                <option key={a} value={a}>
-                  {t(`adminTasks.answer.${a}`)}
-                </option>
-              ))}
-            </select>
-          </FilterField>
-          <FilterField label={t('adminTasks.filter.person')}>
-            <select className={SELECT} value={get('person')} onChange={(e) => set('person', e.target.value)}>
-              <option value="">{t('adminTasks.any')}</option>
-              {people.map((p) => (
-                <option key={p.user_id} value={p.user_id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </FilterField>
+          <FilterSelect
+            label={t('adminTasks.filter.batch')}
+            value={get('batch')}
+            onChange={(v) => set('batch', v)}
+            any={t('adminTasks.any')}
+            options={(list.data?.batches ?? []).map((b) => ({ value: b, label: b }))}
+          />
+          <FilterSelect
+            label={t('adminTasks.filter.status')}
+            value={get('status')}
+            onChange={(v) => set('status', v)}
+            any={t('adminTasks.any')}
+            options={STATUSES.map((s) => ({ value: s, label: t(`adminTasks.status.${s}`) }))}
+          />
+          <FilterSelect
+            label={t('adminTasks.filter.answer')}
+            value={get('answer')}
+            onChange={(v) => set('answer', v)}
+            any={t('adminTasks.any')}
+            options={ANSWERS.map((a) => ({ value: a, label: t(`adminTasks.answer.${a}`) }))}
+          />
+          <FilterSelect
+            label={t('adminTasks.filter.person')}
+            value={get('person')}
+            onChange={(v) => set('person', v)}
+            any={t('adminTasks.any')}
+            options={people.map((p) => ({ value: p.user_id, label: p.name }))}
+          />
         </div>
       )}
 
@@ -289,17 +314,39 @@ export default function AdminTasks() {
           isDisabled={list.isFetching}
         />
       )}
-      {total > 0 && total <= PAGE && <p className="text-sm text-gray-500">{t('adminTasks.count', { count: total })}</p>}
     </div>
   );
 }
 
-function FilterField({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
+interface FilterSelectProps {
+  label: string;
+  /** '' = no filter. */
+  value: string;
+  onChange: (value: string) => void;
+  any: string;
+  options: { value: string; label: ReactNode }[];
+}
+
+function FilterSelect({ label, value, onChange, any, options }: Readonly<FilterSelectProps>) {
   return (
-    <label className="block">
+    <div>
       <span className="mb-1 block text-xs font-medium text-gray-600">{label}</span>
-      {children}
-    </label>
+      <Select value={value || ANY} onValueChange={(v) => onChange(v === ANY ? '' : v)}>
+        <SelectTrigger className="h-9 w-full cursor-pointer bg-white" aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ANY} className="cursor-pointer text-gray-500">
+            {any}
+          </SelectItem>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value} className="cursor-pointer">
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
