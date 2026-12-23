@@ -58,18 +58,36 @@ export interface AdminTaskRow {
   assigned_to: string | null;
 }
 
+/** The current answer's kind: persons in BDRC, not in BDRC, "I don't know", a rejected text, or no answer. */
+export type AdminTaskAnswer = 'bdrc' | 'not_in_bdrc' | 'unknown' | 'rejected' | 'none';
+export type AdminTaskSort = 'id' | 'id_desc' | 'latest';
+
 export interface AdminTaskQuery {
   /** An item ID (321 or #321) or part of a title. */
   q?: string;
+  batch?: string;
+  status?: AdminTaskStatus;
+  answer?: AdminTaskAnswer;
+  /** A user id: gave the current answer, or holds the text. */
+  person?: string;
+  sort?: AdminTaskSort;
   offset: number;
   limit: number;
 }
 
-/** Every text of every batch, by item ID: one page, and how many match. */
-export function fetchAdminTasks({ q, offset, limit }: AdminTaskQuery) {
+export interface AdminTaskList {
+  total: number;
+  rows: AdminTaskRow[];
+  /** For the filters: every batch, and everyone who gave a current answer or holds a text. */
+  batches: string[];
+  people: { user_id: string; name: string }[];
+}
+
+/** Every text of every batch, by item ID, searched, filtered and sorted: one page, and how many match. */
+export function fetchAdminTasks({ offset, limit, ...rest }: AdminTaskQuery) {
   const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
-  if (q) params.set('q', q);
-  return request<{ total: number; rows: AdminTaskRow[] }>(`/admin/tasks?${params.toString()}`);
+  for (const [key, value] of Object.entries(rest)) if (value) params.set(key, value);
+  return request<AdminTaskList>(`/admin/tasks?${params.toString()}`);
 }
 
 /** A period as ISO instants, `until` excluded; both unset = all time. */

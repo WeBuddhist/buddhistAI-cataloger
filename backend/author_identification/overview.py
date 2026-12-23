@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from dataclasses import dataclass
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -292,46 +293,98 @@ _index: dict[str, Any] = {"at": 0.0, "items": {}}
 _index_lock = threading.Lock()
 
 
-def all_tasks(db: Session, q: str, offset: int, limit: int) -> TaskListOut:
-    """Every text of every batch, by item ID (BDRC's, unique across batches), with its current
-    answer here and who gave it, or who holds it. q: an item ID, or part of a title or batch."""
-    items = sorted(_items_index().values(), key=lambda it: it["item_id"])
-    q = q.strip().lstrip("#").strip()
-    if q.isdigit():
-        items = [it for it in items if it["item_id"] == int(q)]
-    elif q:
-        low = q.lower()
-        items = [it for it in items if low in (it["title"] or "").lower() or low in it["batch_id"].lower()]
+@dataclass
+class TaskFilters:
+    """The Tasks list's search, filters and order; empty = all."""
 
+    q: str = ""
+    batch: str = ""
+    status: str = ""     # open / in_progress / answered / skipped
+    answer: str = ""     # bdrc / not_in_bdrc / unknown / rejected / none
+    person: str = ""     # a user id: gave the current answer, or holds the text
+    sort: str = "id"     # id / id_desc / latest (newest answer first)
+
+
+@dataclass
+class _Task:
+    item: dict[str, Any]
+    answer: AuthorAnswer | None
+    holder: str | None
+    status: str
+    kind: str
+
+
+def all_tasks(db: Session, f: TaskFilters, offset: int, limit: int) -> TaskListOut:
+    """Every text of every batch, by item ID (BDRC's, unique across batches), with its current
+    answer here and who gave it, or who holds it; searched, filtered and sorted."""
     current: dict[Key, AuthorAnswer] = {}
     for a in db.scalars(select(AuthorAnswer).order_by(*repo.NEWEST_FIRST)):
         current.setdefault((a.batch_id, a.item_id), a)
     holding = {(a.batch_id, a.item_id): a.user_id for a in db.scalars(
         select(AuthorAssignment).where(AuthorAssignment.completed_at.is_(None)))}
+    tasks = [_task(it, current, holding) for it in _items_index().values()]
+    people = {t.answer.user_id for t in tasks if t.answer} | {t.holder for t in tasks if t.holder}
+    batches = sorted({t.item["batch_id"] for t in tasks}, key=lambda b: min(
+        t.item["item_id"] for t in tasks if t.item["batch_id"] == b))
 
-    page = items[offset:offset + limit]
-    names = _user_names(db, {current[k].user_id for k in _keys(page) if k in current}
-                        | {holding[k] for k in _keys(page) if k in holding})
-    rows = []
-    for it in page:
-        key = (it["batch_id"], it["item_id"])
-        answer, holder = current.get(key), holding.get(key)
-        if answer:
-            status = _status(answer)
-        elif holder:
-            status = "in_progress"
-        else:
-            status = "answered" if it["status"] in _DONE_AT_BDRC else "open"
-        rows.append(TaskRowOut(
-            batch_id=it["batch_id"],
-            item_id=it["item_id"],
-            title=it["title"],
-            status=status,
-            answer=AnswerOut.model_validate(answer) if answer else None,
-            answered_by=names.get(answer.user_id) if answer else None,
-            assigned_to=names.get(holder) if holder and not answer else None,
-        ))
-    return TaskListOut(total=len(items), rows=rows)
+    tasks = [t for t in tasks if _matches(t, f)]
+    _sort(tasks, f.sort)
+    page = tasks[offset:offset + limit]
+    names = _user_names(db, people)
+    return TaskListOut(
+        total=len(tasks),
+        rows=[TaskRowOut(
+            batch_id=t.item["batch_id"],
+            item_id=t.item["item_id"],
+            title=t.item["title"],
+            status=t.status,
+            answer=AnswerOut.model_validate(t.answer) if t.answer else None,
+            answered_by=names.get(t.answer.user_id) if t.answer else None,
+            assigned_to=names.get(t.holder) if t.holder and not t.answer else None,
+        ) for t in page],
+        batches=batches,
+        people=sorted(({"user_id": u, "name": names.get(u, u)} for u in people), key=lambda p: p["name"].lower()),
+    )
+
+
+def _task(it: dict[str, Any], current: dict[Key, AuthorAnswer], holding: dict[Key, str]) -> _Task:
+    key = (it["batch_id"], it["item_id"])
+    answer, holder = current.get(key), holding.get(key)
+    if answer:
+        status = _status(answer)
+    elif holder:
+        status = "in_progress"
+    else:
+        status = "answered" if it["status"] in _DONE_AT_BDRC else "open"
+    if answer is None:
+        kind = "none"
+    elif answer.text_rejected:
+        kind = "rejected"
+    else:
+        kind = answer.person_answer or "none"
+    return _Task(item=it, answer=answer, holder=None if answer else holder, status=status, kind=kind)
+
+
+def _matches(t: _Task, f: TaskFilters) -> bool:
+    q = f.q.strip().lstrip("#").strip()
+    if q.isdigit() and t.item["item_id"] != int(q):
+        return False
+    if q and not q.isdigit():
+        low = q.lower()
+        if low not in (t.item["title"] or "").lower() and low not in t.item["batch_id"].lower():
+            return False
+    who = t.answer.user_id if t.answer else t.holder
+    return ((not f.batch or t.item["batch_id"] == f.batch)
+            and (not f.status or t.status == f.status)
+            and (not f.answer or t.kind == f.answer)
+            and (not f.person or who == f.person))
+
+
+def _sort(tasks: list[_Task], sort: str) -> None:
+    tasks.sort(key=lambda t: t.item["item_id"], reverse=sort == "id_desc")
+    if sort == "latest":
+        # Newest answer first; texts without an answer after, by item ID.
+        tasks.sort(key=lambda t: t.answer.decided_at if t.answer else datetime.min, reverse=True)
 
 
 def _keys(items: list[dict[str, Any]]) -> list[Key]:

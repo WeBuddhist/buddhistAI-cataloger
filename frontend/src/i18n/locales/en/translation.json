@@ -2414,7 +2414,7 @@
       "search": "Item ID (e.g. 321) or title",
       "loadFailed": "Couldn't load the texts: {{error}}",
       "none": "No texts yet.",
-      "noMatch": "No text matches “{{q}}”.",
+      "noMatch": "No text matches these filters.",
       "col": {
         "text": "Text",
         "status": "Status",
@@ -2430,7 +2430,31 @@
       "holds": "With {{name}}",
       "range": "{{from}}–{{to}} of {{total}}",
       "count_one": "{{count}} text",
-      "count_other": "{{count}} texts"
+      "count_other": "{{count}} texts",
+      "filters": "Filters",
+      "sort": "Sort",
+      "any": "Any",
+      "searchChip": "Search",
+      "remove": "Remove",
+      "clear": "Clear all",
+      "filter": {
+        "batch": "Batch",
+        "status": "Status",
+        "answer": "Answer",
+        "person": "Person"
+      },
+      "answer": {
+        "bdrc": "In BDRC",
+        "not_in_bdrc": "Not in BDRC",
+        "unknown": "Don't know",
+        "rejected": "Text rejected",
+        "none": "No answer"
+      },
+      "sorts": {
+        "id": "Item ID, low to high",
+        "id_desc": "Item ID, high to low",
+        "latest": "Latest answer first"
+      }
     }
   }
 }

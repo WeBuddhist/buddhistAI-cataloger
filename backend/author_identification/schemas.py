@@ -195,9 +195,17 @@ class TaskRowOut(BaseModel):
     assigned_to: str | None
 
 
+class TaskPersonOut(BaseModel):
+    user_id: str
+    name: str
+
+
 class TaskListOut(BaseModel):
     total: int
     rows: list[TaskRowOut]
+    # For the filters: every batch, and everyone who gave a current answer or holds a text.
+    batches: list[str]
+    people: list[TaskPersonOut]
 
 
 class MyTextOut(BaseModel):

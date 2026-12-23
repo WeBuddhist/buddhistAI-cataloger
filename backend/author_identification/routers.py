@@ -291,13 +291,19 @@ def sync_health(db: Session = Depends(get_db)):
             dependencies=[Depends(require_author_identification_admin)])
 def admin_tasks(
     q: str = Query("", max_length=200, description="An item ID (321 or #321) or part of a title"),
+    batch: str = Query("", max_length=80),
+    status: Literal["", "open", "in_progress", "answered", "skipped"] = "",
+    answer: Literal["", "bdrc", "not_in_bdrc", "unknown", "rejected", "none"] = "",
+    person: str = Query("", max_length=200, description="Gave the current answer, or holds the text"),
+    sort: Literal["id", "id_desc", "latest"] = "id",
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
 ):
     """Every text of every batch, by item ID, with its current answer and who gave it."""
+    filters = overview.TaskFilters(q=q, batch=batch, status=status, answer=answer, person=person, sort=sort)
     try:
-        return overview.all_tasks(db, q, offset, limit)
+        return overview.all_tasks(db, filters, offset, limit)
     except EditionsApiError as exc:
         _bdrc_failed(exc)
 
