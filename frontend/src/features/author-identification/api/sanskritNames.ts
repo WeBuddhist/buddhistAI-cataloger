@@ -47,8 +47,8 @@ export function soundOf(name: string): string {
     .replace(/(.)\1+/g, '$1');
 }
 
-/** Whether a name of a record is Sanskrit: only those are compared, not the person's Tibetan names. */
-const looksSanskrit = (name: string) => /\+|[a-z][AIUTDN]/.test(name) || WORDS.some((w) => name.includes(w));
+/** Whether a name, in Wylie, is Sanskrit. Of a record, only those are compared, not the person's Tibetan names. */
+export const looksSanskrit = (name: string) => /\+|[a-z][AIUTDN]/.test(name) || WORDS.some((w) => name.includes(w));
 
 interface KnownName {
   name: string;

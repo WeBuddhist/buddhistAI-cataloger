@@ -103,7 +103,7 @@ export function withoutTitles(name: string): string {
 const TITLE_SYLLABLES = new Set(TITLES.flat());
 
 /** Whether `part`'s syllables come, in order and together, in `whole`'s. */
-const within = (part: string[], whole: string[]) =>
+export const within = (part: string[], whole: string[]) =>
   part.length > 0 && whole.some((_, i) => part.every((s, k) => whole[i + k] === s));
 
 /**

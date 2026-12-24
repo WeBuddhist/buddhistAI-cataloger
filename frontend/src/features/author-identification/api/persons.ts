@@ -69,6 +69,18 @@ function toPerson(hit: Hit): BdrcPerson {
   };
 }
 
+/** These persons, each with all their Tibetan names. */
+export async function fetchPersonsByIds(ids: string[], signal?: AbortSignal): Promise<{ person: BdrcPerson; names: string[] }[]> {
+  const { hits } = await msearch<Source & { altLabel_bo_x_ewts?: string[] }>(
+    { size: ids.length, query: { bool: { filter: [{ term: { type: 'Person' } }, { terms: { _id: ids } }] } } },
+    signal,
+  );
+  return hits.map((hit) => ({
+    person: toPerson(hit),
+    names: [...(hit._source.prefLabel_bo_x_ewts ?? []), ...(hit._source.altLabel_bo_x_ewts ?? [])].map(wylieToTibetan),
+  }));
+}
+
 /** A person found by the sound of their Sanskrit name, with that name when it is not their main one. */
 function soundMatchToPerson({ hit, name, wylie, reason, closest }: SoundMatch): BdrcPerson {
   const person = toPerson(hit);

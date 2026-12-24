@@ -80,6 +80,22 @@ export interface BdrcPerson {
   reason?: 'spelling' | 'shorter' | 'longer';
   /** Closer to the name looked for than anyone else found. */
   suggested?: boolean;
+  /** BDRC gives them as the author of this text elsewhere: where. */
+  clue?: TitleClue;
+}
+
+/** A BDRC text that names an author: a version of the text, or one with the same or a similar title. */
+export interface TitleClue {
+  kind: 'version' | 'sameTitle' | 'similarTitle';
+  textId: string;
+  title: string;
+}
+
+/** A person the title points to, with all their names, to compare with those found. */
+export interface TitlePerson {
+  person: BdrcPerson;
+  names: string[];
+  clue: TitleClue;
 }
 
 export interface PersonPage {

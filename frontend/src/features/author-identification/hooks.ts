@@ -14,6 +14,7 @@ import { decideDuplicate, fetchDuplicates, removeDuplicate, reportDuplicate } fr
 import { fetchNames, fetchPersonImage, fetchPersonRecord, fetchTerms, isTerm, termFallback } from './api/personRecord';
 import { fetchPersonWorks } from './api/personWorks';
 import { lookupName, searchPersons, suggestNames } from './api/persons';
+import { fetchTitlePersons } from './api/sameTitle';
 import { useActiveTimer } from '@/hooks/useActiveTimer';
 import { addActiveTime, claimTexts, fetchTask, fetchTasks, saveAnswer } from './api/tasks';
 import { fetchVersionDetails } from './api/versions';
@@ -39,6 +40,7 @@ const keys = {
   personImage: (wikidataId: string) => [...root, 'person-image', wikidataId] as const,
   persons: (name: string) => [...root, 'persons', name] as const,
   suggestions: (name: string) => [...root, 'suggestions', name] as const,
+  titlePersons: (title: string, versionIds: string[]) => [...root, 'title-persons', title, versionIds] as const,
   lookup: (name: string) => [...root, 'lookup', name] as const,
 };
 
@@ -150,6 +152,16 @@ export const useNameLookup = (name: string, enabled: boolean) => useQuery(lookup
 /** The same, for several names at once (one shared cache with useNameLookup). */
 export const useNameLookups = (names: string[], enabled: boolean) =>
   useQueries({ queries: names.map((name) => lookupOptions(name, enabled)) });
+
+/** The persons BDRC gives as the author of this text elsewhere; kept while the text is open. */
+export const useTitlePersons = (title: string, versionIds: string[], enabled: boolean) =>
+  useQuery({
+    queryKey: keys.titlePersons(title, versionIds),
+    queryFn: ({ signal }) => fetchTitlePersons(title, versionIds, signal),
+    enabled,
+    staleTime: 30 * 60_000,
+    ...BDRC_RETRY,
+  });
 
 export const useNameSuggestions = (name: string, enabled: boolean) =>
   useQuery({

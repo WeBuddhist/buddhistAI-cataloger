@@ -2016,6 +2016,7 @@
       "removeName": "Remove {{name}}",
       "matches": "Who is this in BDRC? Add the right one:",
       "matchesFor": "Who is this in BDRC? Searched as",
+      "fromTitle": "From the title of the text. Please check if it is the same person:",
       "seeAll": "See all {{count}} results",
       "noMatch": "No match in BDRC. Use Search, or try a shorter form of the name.",
       "lookingUp": "Looking in BDRC…",
@@ -2049,6 +2050,10 @@
       "noteHint": "Your choices above are written here. You can add more; it is the same note as in the panel."
     },
     "why": {
+      "version": "BDRC gives them as the author of a version of this text:",
+      "sameTitle": "BDRC gives them as the author of a text with the same title:",
+      "similarTitle": "BDRC gives them as the author of a text with a similar title:",
+      "openText": "Open this text on BDRC",
       "suggested": "Suggested",
       "spelling": "BDRC has this name with another spelling",
       "shorter": "BDRC has a shorter form of this name",

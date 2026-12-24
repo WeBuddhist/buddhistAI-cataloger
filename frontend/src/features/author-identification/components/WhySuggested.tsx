@@ -1,14 +1,33 @@
 import { useT } from '../i18n';
 import type { BdrcPerson } from '../types';
+import { bdrcPage } from '../utils';
 
-/** Why a person whose name is not spelled as the one looked for is listed, and whether they are the likeliest. */
+/**
+ * Why a person is listed whose name is not spelled as the one looked for, or whom BDRC gives as
+ * the author of this text elsewhere (with that text, to check); and whether they are the likeliest.
+ */
 export default function WhySuggested({ person }: Readonly<{ person: BdrcPerson }>) {
   const t = useT();
-  if (!person.reason) return null;
+  const { reason, clue, suggested } = person;
+  if (!reason && !clue) return null;
   return (
     <span className="block text-xs text-gray-600">
-      {person.suggested && <span className="font-semibold text-blue-700">{t('why.suggested')} · </span>}
-      {t(`why.${person.reason}`)}
+      {suggested && <span className="font-semibold text-blue-700">{t('why.suggested')} · </span>}
+      {reason && <span className={clue ? 'block' : ''}>{t(`why.${reason}`)}</span>}
+      {clue && (
+        <>
+          {t(`why.${clue.kind}`)}{' '}
+          <a
+            href={bdrcPage(clue.textId)}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={t('why.openText')}
+            className="break-words font-monlam text-sm leading-relaxed text-blue-600 underline-offset-2 hover:text-blue-800 hover:underline"
+          >
+            {clue.title}
+          </a>
+        </>
+      )}
     </span>
   );
 }
