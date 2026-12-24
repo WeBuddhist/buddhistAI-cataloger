@@ -33,7 +33,8 @@ export default function PersonDialog({
   /** Can be one past those loaded, for the next ones. */
   onIndexChange: (index: number) => void;
   onSelect: (person: BdrcPerson) => void;
-  onReport: (person: BdrcPerson) => void;
+  /** Reporting a duplicate, where that can be done from. */
+  onReport?: (person: BdrcPerson) => void;
   onClose: () => void;
 }>) {
   const t = useT();
@@ -90,9 +91,11 @@ export default function PersonDialog({
               <PersonInfobox person={person} />
             </div>
             <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 px-4 py-3">
-              <Button variant="ghost" className="mr-auto cursor-pointer text-gray-600" onClick={() => onReport(person)}>
-                <Copy /> {t('person.reportDuplicate')}
-              </Button>
+              {onReport && (
+                <Button variant="ghost" className="mr-auto cursor-pointer text-gray-600" onClick={() => onReport(person)}>
+                  <Copy /> {t('person.reportDuplicate')}
+                </Button>
+              )}
               <Button variant="outline" className="cursor-pointer" onClick={onClose}>
                 {t('dialog.back')}
               </Button>

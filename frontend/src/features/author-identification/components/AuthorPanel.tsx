@@ -7,10 +7,11 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CONFIDENCE, confidenceHint, PERSON_ROLES, roleLabel, skipHint, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
-import { useNameLookup, useNameLookups, usePersonSearch, useSaveAnswer } from '../hooks';
+import { useNameLookup, useNameLookups, usePersonSearch, usePrefetchPerson, useSaveAnswer } from '../hooks';
 import type { AnswerPerson, AuthorAnswer, BdrcPerson, NameCandidate, SavedAnswer, TextVersion } from '../types';
 import { BO } from '../labels';
 import { cleanName, FIELD, groupNames, personLabel, rankByTelling, sameName, samePerson, telling } from '../utils';
+import PersonDialog from './PersonDialog';
 import PersonSearch from './PersonSearch';
 import { Trans } from 'react-i18next';
 import { useT } from '../i18n';
@@ -1036,6 +1037,8 @@ function BdrcMatches({
   // Inline only: what is typed in the box (null: the name looked up), and what was searched.
   const [typed, setTyped] = useState<string | null>(null);
   const [searched, setSearched] = useState<string | null>(null);
+  // Whose details are open, among those listed.
+  const [viewing, setViewing] = useState<number | null>(null);
   // The whole list, only once asked for (the same search, and cache, as the search below).
   const all = usePersonSearch(searched ?? (expanded && lookup.data ? lookup.data.query : ''));
   if (lookup.isPending) {
@@ -1050,6 +1053,25 @@ function BdrcMatches({
   const total = lookup.data?.total ?? 0;
   const persons = lookup.data?.persons ?? [];
   if (total === 0 && !inline) return <p className="mt-1.5 text-xs text-gray-500">{t('names.noMatch')}</p>;
+
+  // The same details as from the search, to check a person before adding them.
+  const details = (listed: BdrcPerson[]) => (
+    <PersonDialog
+      persons={listed}
+      index={viewing}
+      total={listed.length}
+      selectedIds={picking.pickedIds}
+      loadingMore={false}
+      loadFailed={false}
+      onIndexChange={setViewing}
+      onSelect={(p) => {
+        // "Selected" there stays selected; only the row's button takes it back.
+        if (!picking.pickedIds.includes(p.id)) picking.onPick(p);
+        setViewing(null);
+      }}
+      onClose={() => setViewing(null)}
+    />
+  );
 
   const box = typed ?? query;
   const find = (e: FormEvent) => {
@@ -1101,13 +1123,14 @@ function BdrcMatches({
         {found.length > 0 && (
           <>
             <ul className="max-h-72 divide-y divide-gray-200/70 overflow-y-auto pr-1">
-              {found.map((p) => (
-                <MatchRow key={p.id} person={p} picking={picking} />
+              {found.map((p, i) => (
+                <MatchRow key={p.id} person={p} picking={picking} onView={() => setViewing(i)} />
               ))}
             </ul>
             <MoreRow shown={found.length} total={foundTotal} list={all} />
           </>
         )}
+        {details(found)}
       </div>
     );
   }
@@ -1117,6 +1140,7 @@ function BdrcMatches({
   const top = rankByTelling(persons, words).slice(0, MATCHES_SHOWN);
   // Opened: the top ones first, then the rest in BDRC's order as pages load.
   const rest = expanded ? (all.data?.pages.flatMap((page) => page.persons) ?? []).filter((p) => !top.some((x) => x.id === p.id)) : [];
+  const listed = [...top, ...rest];
   return (
     <div className="mt-2 rounded-md border border-gray-200 bg-gray-50/70 px-2.5 py-2">
       {searchBox}
@@ -1128,12 +1152,12 @@ function BdrcMatches({
             {asFound ? t('names.matches') : <>{t('names.matchesFor')} <span className="font-monlam text-sm text-gray-700">{query}</span></>}
           </p>
           <ul className={`divide-y divide-gray-200/70 ${expanded ? 'max-h-72 overflow-y-auto pr-1' : ''}`}>
-            {[...top, ...rest].map((p) => (
-              <MatchRow key={p.id} person={p} picking={picking} />
+            {listed.map((p, i) => (
+              <MatchRow key={p.id} person={p} picking={picking} onView={() => setViewing(i)} />
             ))}
           </ul>
           {expanded ? (
-            <MoreRow shown={top.length + rest.length} total={total} list={all} onFewer={() => setExpanded(false)} />
+            <MoreRow shown={listed.length} total={total} list={all} onFewer={() => setExpanded(false)} />
           ) : (
             total > MATCHES_SHOWN && (
               <button type="button" onClick={() => (inline ? setExpanded(true) : onSearchAll(query))} className={`mt-1 text-xs ${LINK}`}>
@@ -1143,6 +1167,7 @@ function BdrcMatches({
           )}
         </>
       )}
+      {details(listed)}
     </div>
   );
 }
@@ -1174,9 +1199,10 @@ function MoreRow({
   );
 }
 
-/** One BDRC person to add, or, added, to take back. */
-function MatchRow({ person: p, picking }: Readonly<{ person: BdrcPerson; picking: Picking }>) {
+/** One BDRC person to check, and to add, or, added, to take back. */
+function MatchRow({ person: p, picking, onView }: Readonly<{ person: BdrcPerson; picking: Picking; onView: () => void }>) {
   const t = useT();
+  const prefetch = usePrefetchPerson();
   const added = picking.pickedIds.includes(p.id);
   return (
     <li className="flex items-center gap-2 py-1.5">
@@ -1192,6 +1218,17 @@ function MatchRow({ person: p, picking }: Readonly<{ person: BdrcPerson; picking
           {p.id}
           {p.dates && <> · {p.dates}</>}
         </div>
+        <button
+          type="button"
+          onClick={onView}
+          // Their record takes a while to come: asked for as soon as it looks wanted.
+          onPointerEnter={() => prefetch(p.id)}
+          onFocus={() => prefetch(p.id)}
+          aria-label={t('person.viewDetailsOf', { name: p.nameBo })}
+          className={`py-0.5 text-xs ${LINK}`}
+        >
+          {t('person.viewDetails')}
+        </button>
       </div>
       <Button
         size="sm"
