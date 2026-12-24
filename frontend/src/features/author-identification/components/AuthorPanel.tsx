@@ -11,7 +11,8 @@ import { useNameLookup, useNameLookups, usePersonSearch, usePrefetchPerson, useS
 import type { AnswerPerson, AuthorAnswer, BdrcPerson, NameCandidate, SavedAnswer, TextVersion } from '../types';
 import { combineClues, type CombinedClues, type NamePeople } from '../clues';
 import { BO } from '../labels';
-import { cleanName, FIELD, groupNames, personLabel, rankByTelling, sameName, samePerson, telling } from '../utils';
+import { cleanName, FIELD, personLabel, rankByTelling, sameName, telling } from '../utils';
+import { groupNames, samePerson } from '../groups';
 import DuplicateDialog from './DuplicateDialog';
 import PersonDialog from './PersonDialog';
 import PersonReports from './PersonReports';

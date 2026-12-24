@@ -1,5 +1,5 @@
 import { toWylie } from 'jsewts';
-import { looksSanskrit } from './api/sanskritNames';
+import { looksSanskrit } from './sanskrit';
 import { cleanName, sameName, syllablesOf, within, withoutTitles } from './utils';
 import type { BdrcPerson, NameLookup, TitlePerson } from './types';
 
