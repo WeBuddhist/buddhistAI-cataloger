@@ -2048,6 +2048,12 @@
       "notePlaceholder": "Anything that helps, e.g. who the sponsor is…",
       "noteHint": "Your choices above are written here. You can add more; it is the same note as in the panel."
     },
+    "why": {
+      "suggested": "Suggested",
+      "spelling": "BDRC has this name with another spelling",
+      "shorter": "BDRC has a shorter form of this name",
+      "longer": "BDRC has a longer form of this name"
+    },
     "who": {
       "title": "Who is this?",
       "intro": "The text also names:",
@@ -2119,7 +2125,7 @@
       "seeAnnotators": "See each person’s work"
     },
     "panel": {
-      "addAnotherHint": "To add another person, tick them in the search results.",
+      "addAnotherHint": "To add another person, choose them above.",
       "addNotInBdrc": "Someone not in BDRC",
       "addNote": "Add a note",
       "addPerson": "Add",
@@ -2132,6 +2138,7 @@
       "changed": "Answer changed",
       "confidenceOf": "Confidence: {{n}} of 5",
       "findInBdrc": "Find the author in BDRC",
+      "findSomeoneElse": "Not one of these? Search for someone else",
       "howSure": "How sure are you?",
       "levelOf": "{{n}} of 5",
       "missingAdd": "Write the name and press Add",

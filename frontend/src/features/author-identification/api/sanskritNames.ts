@@ -112,13 +112,15 @@ function oneLetterApart(a: string, b: string): boolean {
 // Shorter ones are single words ("dharma", "ratna"), in the names of many.
 const MIN_SOUND = 5;
 const MIN_PART = 8;
+// From here up the whole names agree; below, one is a part of the other.
+const SAME_NAME = 0.95;
 
 /** How well two names agree, 0 to 1: the same, one letter apart, or one a good part of the other. */
 function agreement(a: string, b: string): number {
   if (a === b) return a.length >= MIN_SOUND ? 1 : 0;
   const [short, long] = a.length < b.length ? [a, b] : [b, a];
   if (short.length < MIN_PART) return 0;
-  if (oneLetterApart(a, b)) return 0.95;
+  if (oneLetterApart(a, b)) return SAME_NAME;
   const part = short.length / long.length;
   return part >= 0.5 && long.includes(short) ? part * 0.9 : 0;
 }
@@ -128,6 +130,10 @@ export interface SoundMatch {
   /** The person's name that agrees, as BDRC spells it. */
   name: string;
   wylie: boolean;
+  /** How it differs from the name looked for: spelled another way, or a part of it, or longer. */
+  reason: 'spelling' | 'shorter' | 'longer';
+  /** Closer than every other person's. */
+  closest: boolean;
 }
 
 const MOST = 10;
@@ -137,17 +143,29 @@ export async function personsBySound(forms: string[]): Promise<SoundMatch[]> {
   const sounds = [...new Set(forms.map(soundOf))].filter((s) => s.length >= MIN_SOUND);
   if (sounds.length === 0) return [];
   const persons = await knownPersons();
-  return persons
+  const matches = persons
     .map(({ hit, names }) => {
-      let best = { name: '', wylie: false, score: 0 };
+      let best: Pick<SoundMatch, 'name' | 'wylie' | 'reason'> & { score: number } = { name: '', wylie: false, reason: 'spelling', score: 0 };
       for (const { name, wylie, sound } of names) {
-        const score = Math.max(...sounds.map((s) => agreement(s, sound)));
-        if (score > best.score) best = { name, wylie, score };
+        for (const s of sounds) {
+          const score = agreement(s, sound);
+          if (score <= best.score) continue;
+          const whole = score >= SAME_NAME;
+          const part = sound.length < s.length ? 'shorter' : 'longer';
+          best = { name, wylie, score, reason: whole ? 'spelling' : part };
+        }
       }
       return { hit, ...best };
     })
     .filter((m) => m.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, MOST)
-    .map(({ hit, name, wylie }) => ({ hit, name, wylie }));
+    .slice(0, MOST);
+  return matches.map(({ hit, name, wylie, reason, score }, i) => ({
+    hit,
+    name,
+    wylie,
+    reason,
+    // Several as close: none of them is likelier than the others.
+    closest: i === 0 && score > (matches[1]?.score ?? 0),
+  }));
 }

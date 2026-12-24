@@ -11,8 +11,11 @@ import { useNameLookup, useNameLookups, usePersonSearch, usePrefetchPerson, useS
 import type { AnswerPerson, AuthorAnswer, BdrcPerson, NameCandidate, SavedAnswer, TextVersion } from '../types';
 import { BO } from '../labels';
 import { cleanName, FIELD, groupNames, personLabel, rankByTelling, sameName, samePerson, telling } from '../utils';
+import DuplicateDialog from './DuplicateDialog';
 import PersonDialog from './PersonDialog';
+import PersonReports from './PersonReports';
 import PersonSearch from './PersonSearch';
+import WhySuggested from './WhySuggested';
 import { Trans } from 'react-i18next';
 import { useT } from '../i18n';
 import { useToolScope } from '../tibetan';
@@ -108,6 +111,8 @@ export default function AuthorPanel({
   const save = useSaveAnswer();
   // The persons of the text, each in a role; picked in the search or named in step 2.
   const [persons, setPersons] = useState<AnswerPerson[]>(saved?.kind === 'persons' ? saved.persons : []);
+  // Under which name found each was picked: that name is then answered for.
+  const [pickedFor, setPickedFor] = useState<Record<string, string>>({});
   const [name, setName] = useState('');
   const [reason, setReason] = useState<SkipReason | null>(saved?.kind === 'skipped' ? saved.reason : null);
   const [note, setNote] = useState(saved?.note ?? '');
@@ -115,17 +120,19 @@ export default function AuthorPanel({
 
   const chooseKind = (next: PanelStep) => {
     onKindChange(next);
-    // What was searched is most likely the name; it can still be changed.
-    if (next === 'not_in_bdrc' && !name) setName(cleanName(query));
+    // What was searched, else the name found not answered for yet, is most likely the name; it can still be changed.
+    if (next === 'not_in_bdrc' && !name) setName(cleanName(query || (openGroups[0]?.key ?? '')));
   };
   const pickedIds = persons.flatMap((p) => (p.inBdrc ? [p.personId] : []));
   // Picking a person adds them, as main author at first; picking them again takes them back.
-  const pick = (b: BdrcPerson) =>
+  const pick = (b: BdrcPerson, foundName?: string) => {
+    if (foundName) setPickedFor((current) => ({ ...current, [b.id]: foundName }));
     setPersons((current) =>
       current.some((p) => p.inBdrc && p.personId === b.id)
         ? current.filter((p) => !(p.inBdrc && p.personId === b.id))
         : [...current, { inBdrc: true, personId: b.id, name: b.nameBo, role: 'author', confidence: null }],
     );
+  };
   const addNamed = () => {
     const clean = cleanName(name);
     if (!clean) return;
@@ -157,7 +164,7 @@ export default function AuthorPanel({
   const lookups = useNameLookups(groups.map((g) => g.key), choosing);
   const statuses: NameStatus[] = groups.map((g, i) => {
     const found = lookups[i]?.data?.persons ?? [];
-    const added = persons.some((p) => (p.inBdrc ? found.some((f) => f.id === p.personId) : g.names.some((n) => samePerson(n, p.name))));
+    const added = persons.some((p) => (p.inBdrc ? pickedFor[p.personId] === g.key || found.some((f) => f.id === p.personId) : g.names.some((n) => samePerson(n, p.name))));
     if (added) return { kind: 'added' };
     const line = noteLineOf(note, g.key);
     if (!line) return { kind: 'open' };
@@ -233,12 +240,10 @@ export default function AuthorPanel({
     return { kind: 'persons', persons: cleaned, ...noted };
   };
   const answer = draft();
-  // Step 2 only once they have looked: after a search, or when there is no name to search.
-  const canLeaveSearch = searched !== '' || candidates.length === 0;
-  // The same search as the results below (shared cache): nobody found, or how many.
+  // Anyone to choose from: in their own search (the same as its results, shared cache), else under the names found.
   const results = usePersonSearch(searched);
-  const total = results.data?.pages[0]?.total ?? 0;
-  const nobody = results.isSuccess && total === 0;
+  const total = searched ? (results.data?.pages[0]?.total ?? 0) : lookups.reduce((n, l) => n + (l.data?.total ?? 0), 0);
+  const nobody = total === 0 && (searched ? results.isSuccess : lookups.length > 0 && lookups.every((l) => l.isSuccess));
   const answering = kind === 'person' || kind === 'not_in_bdrc';
   // What is still missing, said on the button's hover.
   let missing = '';
@@ -324,6 +329,8 @@ export default function AuthorPanel({
           versions={versions}
           searched={kind === 'person' ? searched : ''}
           onSearch={onSearch}
+          text={{ id: taskId, title: taskTitle }}
+          listed={lookups.map((l) => !l.isError && l.data?.total !== 0)}
           // Persons are picked here only in the search step, as in the search below.
           picking={choosing ? picking : undefined}
           onShowEvidence={onShowEvidence}
@@ -333,7 +340,7 @@ export default function AuthorPanel({
 
         {kind === 'person' ? (
           <div>
-            <h2 className="mb-2 text-sm font-semibold text-gray-900">{t('panel.findInBdrc')}</h2>
+            <h2 className="mb-2 text-sm font-semibold text-gray-900">{t(groups.length > 0 ? 'panel.findSomeoneElse' : 'panel.findInBdrc')}</h2>
             <PersonSearch
               text={{ id: taskId, title: taskTitle }}
               query={query}
@@ -342,7 +349,7 @@ export default function AuthorPanel({
               onSearch={onSearch}
               onShowVersions={onShowVersions}
               selectedIds={pickedIds}
-              onSelect={pick}
+              onSelect={(p) => pick(p)}
             />
             {/* Nobody found: step 2 is the next thing to do, right here. */}
             {nobody && (
@@ -367,7 +374,7 @@ export default function AuthorPanel({
 
       {/* The way to step 2: kept in sight under the results, however many there are, and set
           apart from them. Not once someone is chosen: the list below has its own way. */}
-      {kind === 'person' && canLeaveSearch && persons.length === 0 && !nobody && (
+      {kind === 'person' && persons.length === 0 && !nobody && (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-gray-200 bg-gray-50 px-4 py-2.5">
           <div className="min-w-0">
             <p className="text-sm font-medium text-gray-800">{t(total > 0 ? 'panel.noneOfThese' : 'panel.cantFind')}</p>
@@ -444,10 +451,6 @@ export default function AuthorPanel({
         groups={groups.filter((g) => checking?.includes(g.key))}
         statuses={statuses.filter((_, i) => checking?.includes(groups[i].key))}
         picking={picking}
-        onSearchAll={(query) => {
-          setChecking(null);
-          onSearch(query);
-        }}
         note={note}
         onNoteChange={(text) => {
           setNote(text);
@@ -755,10 +758,17 @@ function ConfidencePicker({ id, value, onChange }: Readonly<{ id: string; value:
   );
 }
 
+/** The text a duplicate is reported from. */
+interface ReportedFrom {
+  id: string;
+  title: string;
+}
+
 /** Dealing with the persons found, straight from their names: add one from BDRC, or answer "Who is this?" in the note. */
 interface Picking {
   pickedIds: string[];
-  onPick: (person: BdrcPerson) => void;
+  /** Pick a person for a name found, or take them back. */
+  onPick: (person: BdrcPerson, foundName: string) => void;
   onMark: (name: string, what: NameMark) => void;
   /** "Another person who worked on this text" chosen: the BDRC matches to add from. */
   onAnother: (name: string) => void;
@@ -776,6 +786,8 @@ function NamesFound({
   versions,
   searched,
   onSearch,
+  text,
+  listed,
   picking,
   onShowEvidence,
   onShowVersion,
@@ -786,6 +798,10 @@ function NamesFound({
   versions: TextVersion[];
   searched: string;
   onSearch: (name: string) => void;
+  /** The text, for a duplicate reported from a match. */
+  text: ReportedFrom;
+  /** For each group, whether its people are (or are about to be) listed under it. */
+  listed: boolean[];
   /** Each person's BDRC matches are looked up and shown, to add in one click, with what was done about them. */
   picking?: Picking;
   onShowEvidence: (evidence: string) => void;
@@ -831,7 +847,8 @@ function NamesFound({
                       key={c.name}
                       candidate={c}
                       versions={versions}
-                      searched={searched === c.name}
+                      // Its people are right under it: searching it again would only repeat them.
+                      searchable={searched !== c.name && !(picking && c.name === g.key && listed[i])}
                       onSearch={() => onSearch(c.name)}
                       onShowEvidence={onShowEvidence}
                       onShowVersion={onShowVersion}
@@ -840,7 +857,7 @@ function NamesFound({
                 </div>
                 {picking && (
                   <>
-                    <BdrcMatches name={g.key} words={g.words} picking={picking} onSearchAll={onSearch} />
+                    <BdrcMatches name={g.key} words={g.words} picking={picking} reportFrom={text} />
                     {/* Before anyone is chosen, these are the matches to choose the author from. */}
                     {picking.sameLabel != null && statuses[i].kind !== 'added' && <WhoIsThis name={g.key} status={statuses[i]} picking={picking} />}
                   </>
@@ -959,15 +976,15 @@ const IN_VERSION = `${CHIP} border-gray-300 bg-white text-gray-700 hover:border-
 function Candidate({
   candidate,
   versions,
-  searched,
+  searchable,
   onSearch,
   onShowEvidence,
   onShowVersion,
 }: Readonly<{
   candidate: NameCandidate;
   versions: TextVersion[];
-  /** The results below are for it. */
-  searched: boolean;
+  /** Searching it would show more than what is there already. */
+  searchable: boolean;
   onSearch: () => void;
   onShowEvidence: (evidence: string) => void;
   onShowVersion: (versionId: string) => void;
@@ -985,7 +1002,7 @@ function Candidate({
     <div className="py-1.5">
       <div className="flex items-start gap-2">
         <span className="min-w-0 flex-1 break-words font-monlam text-lg leading-loose text-gray-900">{name}</span>
-        {!searched && (
+        {searchable && (
           <Button variant="outline" size="sm" className="mt-1 h-7 shrink-0 cursor-pointer bg-white text-xs" aria-label={t('names.searchName', { name })} onClick={onSearch}>
             <Search /> {t('names.search')}
           </Button>
@@ -1020,17 +1037,24 @@ const MATCHES_SHOWN = 3;
 /**
  * The BDRC persons for a name found, looked up without asking, each to add (or take back) in
  * one click. Those whose name has the words that tell the person apart (a place, a family)
- * come first. "See all" goes to the search below; in the box at Submit (inline), where that
- * search is out of reach, it opens the whole list right there, a page at a time, under a
- * search box of its own, filled with the name looked up, for another form of the name.
+ * come first. "See all" opens the whole list right there, a page at a time. In the box at
+ * Submit (inline), where the panel's search is out of reach, it has a search box of its own,
+ * filled with the name looked up, for another form of the name.
  */
 function BdrcMatches({
   name,
   words,
   picking,
-  onSearchAll,
   inline = false,
-}: Readonly<{ name: string; words: string[]; picking: Picking; onSearchAll: (query: string) => void; inline?: boolean }>) {
+  reportFrom,
+}: Readonly<{
+  name: string;
+  words: string[];
+  picking: Picking;
+  inline?: boolean;
+  /** Given: a person listed can be reported as a duplicate, from this text. */
+  reportFrom?: ReportedFrom;
+}>) {
   const t = useT();
   const lookup = useNameLookup(name, true);
   const [expanded, setExpanded] = useState(false);
@@ -1039,38 +1063,63 @@ function BdrcMatches({
   const [searched, setSearched] = useState<string | null>(null);
   // Whose details are open, among those listed.
   const [viewing, setViewing] = useState<number | null>(null);
-  // The whole list, only once asked for (the same search, and cache, as the search below).
+  const [reporting, setReporting] = useState<BdrcPerson | null>(null);
+  // The whole list, only once asked for.
   const all = usePersonSearch(searched ?? (expanded && lookup.data ? lookup.data.query : ''));
-  if (lookup.isPending) {
+  // Waiting, or trying again after a failure.
+  if (lookup.isPending || (lookup.isError && lookup.isFetching)) {
     return (
       <p className="mt-1.5 flex items-center gap-1.5 text-xs text-gray-500">
         <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> {t('names.lookingUp')}
       </p>
     );
   }
-  if (lookup.isError && !inline) return <p className="mt-1.5 text-xs text-red-700">{t('names.lookupFailed')}</p>;
+  const failed = (
+    <p className="mt-1.5 text-xs text-red-700">
+      {t('names.lookupFailed')}{' '}
+      <button type="button" className="cursor-pointer font-medium underline" onClick={() => void lookup.refetch()}>
+        {t('common.tryAgain')}
+      </button>
+    </p>
+  );
+  if (lookup.isError && !inline) return failed;
   const query = lookup.data?.query ?? cleanName(name);
   const total = lookup.data?.total ?? 0;
   const persons = lookup.data?.persons ?? [];
   if (total === 0 && !inline) return <p className="mt-1.5 text-xs text-gray-500">{t('names.noMatch')}</p>;
 
+  const onPick = (p: BdrcPerson) => picking.onPick(p, name);
+  const onReport = reportFrom && setReporting;
   // The same details as from the search, to check a person before adding them.
   const details = (listed: BdrcPerson[]) => (
-    <PersonDialog
-      persons={listed}
-      index={viewing}
-      total={listed.length}
-      selectedIds={picking.pickedIds}
-      loadingMore={false}
-      loadFailed={false}
-      onIndexChange={setViewing}
-      onSelect={(p) => {
-        // "Selected" there stays selected; only the row's button takes it back.
-        if (!picking.pickedIds.includes(p.id)) picking.onPick(p);
-        setViewing(null);
-      }}
-      onClose={() => setViewing(null)}
-    />
+    <>
+      <PersonDialog
+        persons={listed}
+        index={viewing}
+        total={listed.length}
+        selectedIds={picking.pickedIds}
+        loadingMore={false}
+        loadFailed={false}
+        onIndexChange={setViewing}
+        onSelect={(p) => {
+          // "Selected" there stays selected; only the row's button takes it back.
+          if (!picking.pickedIds.includes(p.id)) onPick(p);
+          setViewing(null);
+        }}
+        onReport={
+          onReport &&
+          ((p) => {
+            setViewing(null);
+            onReport(p);
+          })
+        }
+        onClose={() => setViewing(null)}
+      />
+      {/* Keyed so each report starts empty. */}
+      {reporting && reportFrom && (
+        <DuplicateDialog key={reporting.id} person={reporting} searched={query} text={reportFrom} onClose={() => setReporting(null)} />
+      )}
+    </>
   );
 
   const box = typed ?? query;
@@ -1124,7 +1173,7 @@ function BdrcMatches({
           <>
             <ul className="max-h-72 divide-y divide-gray-200/70 overflow-y-auto pr-1">
               {found.map((p, i) => (
-                <MatchRow key={p.id} person={p} picking={picking} onView={() => setViewing(i)} />
+                <MatchRow key={p.id} person={p} added={picking.pickedIds.includes(p.id)} onPick={onPick} onView={() => setViewing(i)} />
               ))}
             </ul>
             <MoreRow shown={found.length} total={foundTotal} list={all} />
@@ -1144,23 +1193,23 @@ function BdrcMatches({
   return (
     <div className="mt-2 rounded-md border border-gray-200 bg-gray-50/70 px-2.5 py-2">
       {searchBox}
-      {lookup.isError && <p className="text-xs text-red-700">{t('names.lookupFailed')}</p>}
+      {lookup.isError && failed}
       {total === 0 && !lookup.isError && <p className="text-xs text-gray-600">{t('names.noMatch')}</p>}
       {total > 0 && (
         <>
           <p className="mb-1 text-xs text-gray-500">
             {asFound ? t('names.matches') : <>{t('names.matchesFor')} <span className="font-monlam text-sm text-gray-700">{query}</span></>}
           </p>
-          <ul className={`divide-y divide-gray-200/70 ${expanded ? 'max-h-72 overflow-y-auto pr-1' : ''}`}>
+          <ul className={`divide-y divide-gray-200/70 ${expanded && inline ? 'max-h-72 overflow-y-auto pr-1' : ''}`}>
             {listed.map((p, i) => (
-              <MatchRow key={p.id} person={p} picking={picking} onView={() => setViewing(i)} />
+              <MatchRow key={p.id} person={p} added={picking.pickedIds.includes(p.id)} onPick={onPick} onView={() => setViewing(i)} onReport={onReport} />
             ))}
           </ul>
           {expanded ? (
             <MoreRow shown={listed.length} total={total} list={all} onFewer={() => setExpanded(false)} />
           ) : (
             total > MATCHES_SHOWN && (
-              <button type="button" onClick={() => (inline ? setExpanded(true) : onSearchAll(query))} className={`mt-1 text-xs ${LINK}`}>
+              <button type="button" onClick={() => setExpanded(true)} className={`mt-1 text-xs ${LINK}`}>
                 {t('names.seeAll', { count: total })}
               </button>
             )
@@ -1200,12 +1249,23 @@ function MoreRow({
 }
 
 /** One BDRC person to check, and to add, or, added, to take back. */
-function MatchRow({ person: p, picking, onView }: Readonly<{ person: BdrcPerson; picking: Picking; onView: () => void }>) {
+function MatchRow({
+  person: p,
+  added,
+  onPick,
+  onView,
+  onReport,
+}: Readonly<{
+  person: BdrcPerson;
+  added: boolean;
+  onPick: (person: BdrcPerson) => void;
+  onView: () => void;
+  onReport?: (person: BdrcPerson) => void;
+}>) {
   const t = useT();
   const prefetch = usePrefetchPerson();
-  const added = picking.pickedIds.includes(p.id);
   return (
-    <li className="flex items-center gap-2 py-1.5">
+    <li className={`flex items-center gap-2 py-1.5 ${p.suggested ? '-mx-1.5 rounded-md bg-blue-50 px-1.5 ring-1 ring-blue-200' : ''}`}>
       <div className="min-w-0 flex-1">
         <div className="break-words font-monlam text-base leading-relaxed text-gray-900">{p.nameBo}</div>
         {/* The name of theirs that was found, when it is another one: why they are here. */}
@@ -1214,9 +1274,10 @@ function MatchRow({ person: p, picking, onView }: Readonly<{ person: BdrcPerson;
             {BO.otherName} {p.matchedName}
           </div>
         )}
+        <WhySuggested person={p} />
         <div className="text-xs text-gray-500">
           {p.id}
-          {p.dates && <> · {p.dates}</>}
+          {p.dates && <> · {p.dates}</>} <PersonReports personId={p.id} />
         </div>
         <button
           type="button"
@@ -1229,6 +1290,16 @@ function MatchRow({ person: p, picking, onView }: Readonly<{ person: BdrcPerson;
         >
           {t('person.viewDetails')}
         </button>
+        {onReport && (
+          <button
+            type="button"
+            onClick={() => onReport(p)}
+            aria-label={t('person.reportDuplicateOf', { name: p.nameBo, id: p.id })}
+            className="ml-3 cursor-pointer py-0.5 text-xs font-medium text-gray-600 underline-offset-2 hover:text-gray-900 hover:underline"
+          >
+            {t('person.reportDuplicate')}
+          </button>
+        )}
       </div>
       <Button
         size="sm"
@@ -1236,7 +1307,7 @@ function MatchRow({ person: p, picking, onView }: Readonly<{ person: BdrcPerson;
         aria-pressed={added}
         aria-label={t(added ? 'names.removeName' : 'names.addName', { name: p.nameBo })}
         title={added ? t('names.removeName', { name: p.nameBo }) : undefined}
-        onClick={() => picking.onPick(p)}
+        onClick={() => onPick(p)}
         className={`h-7 shrink-0 cursor-pointer text-xs ${
           added ? 'border-green-300 bg-green-50 text-green-800 hover:bg-green-100' : 'bg-white text-blue-700 hover:bg-blue-50'
         }`}
@@ -1257,7 +1328,6 @@ function NameCheckDialog({
   groups,
   statuses,
   picking,
-  onSearchAll,
   note,
   onNoteChange,
   ready,
@@ -1270,7 +1340,6 @@ function NameCheckDialog({
   groups: NameGroup[];
   statuses: NameStatus[];
   picking: Picking;
-  onSearchAll: (query: string) => void;
   /** The answer's note, the same as in the panel: the lines of "Who is this?" show here as they are written. */
   note: string;
   onNoteChange: (note: string) => void;
@@ -1308,7 +1377,7 @@ function NameCheckDialog({
                     name={g.key}
                     status={statuses[i]}
                     picking={picking}
-                    matches={<BdrcMatches name={g.key} words={g.words} picking={picking} onSearchAll={onSearchAll} inline />}
+                    matches={<BdrcMatches name={g.key} words={g.words} picking={picking} inline />}
                   />
                 )}
               </li>

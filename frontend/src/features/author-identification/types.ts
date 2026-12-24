@@ -76,6 +76,10 @@ export interface BdrcPerson {
   /** Another name of theirs, when that is what the search matched. */
   matchedName: string | null;
   dates: string | null;
+  /** Found by the sound of a Sanskrit name: how BDRC's name differs from the one looked for. */
+  reason?: 'spelling' | 'shorter' | 'longer';
+  /** Closer to the name looked for than anyone else found. */
+  suggested?: boolean;
 }
 
 export interface PersonPage {

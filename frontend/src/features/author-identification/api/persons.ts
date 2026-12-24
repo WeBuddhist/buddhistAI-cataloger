@@ -70,10 +70,10 @@ function toPerson(hit: Hit): BdrcPerson {
 }
 
 /** A person found by the sound of their Sanskrit name, with that name when it is not their main one. */
-function soundMatchToPerson({ hit, name, wylie }: SoundMatch): BdrcPerson {
+function soundMatchToPerson({ hit, name, wylie, reason, closest }: SoundMatch): BdrcPerson {
   const person = toPerson(hit);
   const matched = wylie ? wylieToTibetan(name) : name;
-  return { ...person, matchedName: matched === person.nameBo ? null : matched };
+  return { ...person, matchedName: matched === person.nameBo ? null : matched, reason, suggested: closest };
 }
 
 /** BDRC's persons with this name, as it is spelled. */
