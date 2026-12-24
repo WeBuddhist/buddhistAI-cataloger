@@ -1,6 +1,7 @@
 import { toWylie } from 'jsewts';
 import { looksSanskrit } from './sanskrit';
 import { cleanName, sameName, syllablesOf, within, withoutTitles } from './utils';
+import { tibetanForms, translatedIn } from './tibetanForms';
 import type { BdrcPerson, NameLookup, TitlePerson } from './types';
 
 /** The people of one name found, with those the text's title also points to first. */
@@ -40,6 +41,7 @@ export function combineClues(names: string[], lookups: (NameLookup | null | unde
   const combined: CombinedClues = { names: names.map(() => ({ first: [], titleOnly: [] })), apart: [] };
   if (fromTitle.length === 0 || lookups.includes(undefined)) return combined;
   const known = lookups.map((l, i) => l != null && hasName(names[i], l));
+  const forms = names.map(tibetanForms);
   let titleOnly: BdrcPerson[] = [];
   for (const { person, names: own, clue } of fromTitle) {
     const core = (name: string) => syllablesOf(withoutTitles(cleanName(name)));
@@ -50,7 +52,7 @@ export function combineClues(names: string[], lookups: (NameLookup | null | unde
       const found = lookups[at]?.persons.find((p) => p.id === person.id);
       combined.names[at].first.push({ ...person, ...found, clue, suggested: false });
     } else {
-      titleOnly.push({ ...person, clue });
+      titleOnly.push({ ...person, clue, translated: forms.map((f) => translatedIn(f, own)).find(Boolean) });
     }
   }
   combined.names.forEach(({ first }, i) => {
@@ -58,9 +60,12 @@ export function combineClues(names: string[], lookups: (NameLookup | null | unde
     // names are found, the title may well point to a teacher or commentator: it says why, no more.
     if (first.length === 1 && names.length === 1) first[0].suggested = known[i] || first[0].reason != null;
   });
-  // A similar title counts only for want of the same one.
-  const surer = titleOnly.filter((p) => p.clue?.kind !== 'similarTitle');
+  // Title and name agree, the name in Tibetan: that settles which of them. Else a similar
+  // title counts only for want of the same one.
+  const agreeing = titleOnly.filter((p) => p.translated);
+  const surer = agreeing.length > 0 ? agreeing : titleOnly.filter((p) => p.clue?.kind !== 'similarTitle');
   if (surer.length > 0) titleOnly = surer;
+  if (agreeing.length === 1 && names.length === 1) agreeing[0].suggested = true;
   const open = known.flatMap((k, i) => (k ? [] : [i]));
   const wanted = names.length === 0 || (open.length > 0 && combined.names.every(({ first }) => first.length === 0));
   if (wanted && titleOnly.length <= MOST_TITLE_ONLY) {

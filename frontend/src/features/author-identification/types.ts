@@ -82,6 +82,8 @@ export interface BdrcPerson {
   suggested?: boolean;
   /** BDRC gives them as the author of this text elsewhere: where. */
   clue?: TitleClue;
+  /** Their name, when it is the Tibetan form of the Sanskrit one looked for. */
+  translated?: string;
 }
 
 /** A BDRC text that names an author: a version of the text, or one with the same or a similar title. */

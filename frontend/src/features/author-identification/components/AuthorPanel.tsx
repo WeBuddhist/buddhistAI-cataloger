@@ -13,6 +13,7 @@ import { combineClues, type CombinedClues, type NamePeople } from '../clues';
 import { BO } from '../labels';
 import { cleanName, FIELD, personLabel, rankByTelling, sameName, telling } from '../utils';
 import { groupNames, samePerson } from '../groups';
+import { tibetanForms } from '../tibetanForms';
 import DuplicateDialog from './DuplicateDialog';
 import PersonDialog from './PersonDialog';
 import PersonReports from './PersonReports';
@@ -1061,6 +1062,7 @@ function Candidate({
 
 // Enough to choose from at a glance; the rest are one click away.
 const MATCHES_SHOWN = 3;
+const FORMS_SHOWN = 3;
 
 /**
  * The BDRC persons for a name found, looked up without asking, each to add (or take back) in
@@ -1092,7 +1094,7 @@ function BdrcMatches({
   const t = useT();
   const lookup = useNameLookup(name, true);
   const [expanded, setExpanded] = useState(false);
-  // Inline only: what is typed in the box (null: the name looked up), and what was searched.
+  // What was searched instead of the name: its Tibetan form or, inline, what is typed in the box (null: the name).
   const [typed, setTyped] = useState<string | null>(null);
   const [searched, setSearched] = useState<string | null>(null);
   // The whole list, only once asked for.
@@ -1117,7 +1119,8 @@ function BdrcMatches({
   const total = lookup.data?.total ?? 0;
   const persons = lookup.data?.persons ?? [];
   const nobody = total === 0 && people.first.length === 0;
-  if (nobody && people.titleOnly.length === 0 && !inline) return lookup.isError ? failed : <p className="mt-1.5 text-xs text-gray-500">{t('names.noMatch')}</p>;
+  const forms = tibetanForms(name).slice(0, FORMS_SHOWN);
+  if (nobody && forms.length === 0 && people.titleOnly.length === 0 && !inline) return lookup.isError ? failed : <p className="mt-1.5 text-xs text-gray-500">{t('names.noMatch')}</p>;
 
   const box = typed ?? query;
   const find = (e: FormEvent) => {
@@ -1147,6 +1150,31 @@ function BdrcMatches({
     </form>
   );
 
+  // A Sanskrit name: BDRC may have the person under the Tibetan form of it.
+  const searchForm = (form: string) => {
+    setTyped(form);
+    setSearched(form);
+  };
+  const inTibetan = forms.length > 0 && (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-gray-200 pt-2 text-xs text-gray-600">
+      {t('names.inTibetan')}
+      {forms.map((form) => (
+        <button
+          key={form}
+          type="button"
+          aria-pressed={searched === form}
+          aria-label={t('names.searchName', { name: form })}
+          onClick={() => searchForm(form)}
+          className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-gray-800 hover:border-blue-600 hover:text-blue-700 ${
+            searched === form ? 'border-blue-600 bg-blue-50' : 'border-gray-300 bg-white'
+          }`}
+        >
+          <Search className="h-3 w-3" aria-hidden /> <span className="font-monlam text-sm leading-relaxed">{form}</span>
+        </button>
+      ))}
+    </div>
+  );
+
   // Another form of the name searched: its results, a page at a time.
   if (searched != null) {
     const found = all.data?.pages.flatMap((page) => page.persons) ?? [];
@@ -1154,6 +1182,23 @@ function BdrcMatches({
     return (
       <div className="mt-2 rounded-md border border-gray-200 bg-gray-50/70 px-2.5 py-2">
         {searchBox}
+        {!inline && (
+          <div className="mb-1 flex flex-wrap items-center justify-between gap-x-3 text-xs text-gray-500">
+            <span>
+              {t('names.matchesFor')} <span className="font-monlam text-sm text-gray-700">{searched}</span>
+            </span>
+            <button
+              type="button"
+              className={LINK}
+              onClick={() => {
+                setTyped(null);
+                setSearched(null);
+              }}
+            >
+              {t('names.backToName')}
+            </button>
+          </div>
+        )}
         {all.isPending && (
           <p className="flex items-center gap-1.5 text-xs text-gray-500">
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> {t('search.searching')}
@@ -1168,10 +1213,11 @@ function BdrcMatches({
         )}
         {found.length > 0 && (
           <>
-            <MatchList persons={found} name={name} searched={searched} picking={picking} scroll />
+            <MatchList persons={found} name={name} searched={searched} picking={picking} reportFrom={reportFrom} scroll={inline} />
             <MoreRow shown={found.length} total={foundTotal} list={all} />
           </>
         )}
+        {inTibetan}
       </div>
     );
   }
@@ -1217,6 +1263,7 @@ function BdrcMatches({
           )}
         </>
       )}
+      {inTibetan}
     </div>
   );
 }

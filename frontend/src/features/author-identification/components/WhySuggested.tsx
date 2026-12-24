@@ -8,14 +8,19 @@ import { bdrcPage } from '../utils';
  */
 export default function WhySuggested({ person }: Readonly<{ person: BdrcPerson }>) {
   const t = useT();
-  const { reason, clue, suggested } = person;
+  const { reason, clue, suggested, translated } = person;
   if (!reason && !clue) return null;
   return (
     <span className="block text-xs text-gray-600">
       {suggested && <span className="font-semibold text-blue-700">{t('why.suggested')} · </span>}
       {reason && <span className={clue ? 'block' : ''}>{t(`why.${reason}`)}</span>}
+      {translated && (
+        <span>
+          {t('why.translated')} <span className="font-monlam text-sm leading-relaxed text-gray-900">{translated}</span>
+        </span>
+      )}
       {clue && (
-        <>
+        <span className={translated ? 'block' : ''}>
           {t(`why.${clue.kind}`)}{' '}
           <a
             href={bdrcPage(clue.textId)}
@@ -26,7 +31,7 @@ export default function WhySuggested({ person }: Readonly<{ person: BdrcPerson }
           >
             {clue.title}
           </a>
-        </>
+        </span>
       )}
     </span>
   );
