@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CONFIDENCE, confidenceHint, PERSON_ROLES, roleLabel, skipHint, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
 import { useNameLookup, useNameLookups, usePersonSearch, useSaveAnswer } from '../hooks';
 import type { AnswerPerson, AuthorAnswer, BdrcPerson, NameCandidate, SavedAnswer, TextVersion } from '../types';
+import { BO } from '../labels';
 import { cleanName, FIELD, groupNames, personLabel, rankByTelling, sameName, samePerson, telling } from '../utils';
 import PersonSearch from './PersonSearch';
 import { Trans } from 'react-i18next';
@@ -1181,6 +1182,12 @@ function MatchRow({ person: p, picking }: Readonly<{ person: BdrcPerson; picking
     <li className="flex items-center gap-2 py-1.5">
       <div className="min-w-0 flex-1">
         <div className="break-words font-monlam text-base leading-relaxed text-gray-900">{p.nameBo}</div>
+        {/* The name of theirs that was found, when it is another one: why they are here. */}
+        {p.matchedName && (
+          <div className="break-words font-monlam text-sm leading-relaxed text-gray-600">
+            {BO.otherName} {p.matchedName}
+          </div>
+        )}
         <div className="text-xs text-gray-500">
           {p.id}
           {p.dates && <> · {p.dates}</>}

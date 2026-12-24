@@ -1,8 +1,9 @@
 // Person search by name. BDRC matches the whole phrase only: asking it for "any of the words"
 // or fuzzy spelling changes nothing, hence suggestNames below.
-// To move to our backend later: keep the two exported functions and change what they call.
+// To move to our backend later: keep the exported functions and change what they call.
 import { msearch, type Hit as BdrcHit } from './bdrc';
-import { boDate, boDigits, cleanName, nameParts, trimLabel, withoutTitles, wylieToTibetan } from '../utils';
+import { personsBySound, type SoundMatch } from './sanskritNames';
+import { boDate, boDigits, cleanName, hasTibetan, nameParts, trimLabel, withoutTitles, wylieToTibetan } from '../utils';
 import type { BdrcPerson, NameLookup, NameSuggestion, PersonPage } from '../types';
 
 export const PAGE_SIZE = 10;
@@ -68,9 +69,29 @@ function toPerson(hit: Hit): BdrcPerson {
   };
 }
 
-export async function searchPersons(name: string, from: number, signal?: AbortSignal): Promise<PersonPage> {
-  const hits = await msearch<Source>(personQuery(cleanName(name), from, PAGE_SIZE), signal);
+/** A person found by the sound of their Sanskrit name, with that name when it is not their main one. */
+function soundMatchToPerson({ hit, name, wylie }: SoundMatch): BdrcPerson {
+  const person = toPerson(hit);
+  const matched = wylie ? wylieToTibetan(name) : name;
+  return { ...person, matchedName: matched === person.nameBo ? null : matched };
+}
+
+/** BDRC's persons with this name, as it is spelled. */
+async function searchSpelling(name: string, from: number, signal?: AbortSignal): Promise<PersonPage> {
+  const hits = await msearch<Source>(personQuery(name, from, PAGE_SIZE), signal);
   return { total: hits.total.value, persons: hits.hits.map(toPerson) };
+}
+
+/** BDRC's persons with this Sanskrit name spelled another way, with or without a title in front; all at once. */
+async function searchSound(name: string): Promise<PersonPage> {
+  const matches = await personsBySound(hasTibetan(name) ? [name, withoutTitles(name)] : [name]);
+  return { total: matches.length, persons: matches.map(soundMatchToPerson) };
+}
+
+/** BDRC's persons with this name; if none has it, those with a Sanskrit name that sounds the same. */
+export async function searchPersons(name: string, from: number, signal?: AbortSignal): Promise<PersonPage> {
+  const page = await searchSpelling(cleanName(name), from, signal);
+  return page.total > 0 ? page : searchSound(cleanName(name));
 }
 
 // Few at a time, to go easy on BDRC.
@@ -94,18 +115,20 @@ export async function suggestNames(name: string, signal?: AbortSignal): Promise<
 
 /**
  * BDRC's persons for a name found in the text, without the annotator typing it: the name as
- * found, else without its title and colophon words, else the longest shorter form that finds
- * someone. Says which of them found the persons.
+ * found, else without its title and colophon words, else a Sanskrit name spelled another way,
+ * else the longest shorter form that finds someone. Says which of them found the persons.
  */
 export async function lookupName(name: string, signal?: AbortSignal): Promise<NameLookup> {
   const asFound = cleanName(name);
   const core = withoutTitles(asFound);
   for (const query of new Set([asFound, core])) {
     if (!query) continue;
-    const page = await searchPersons(query, 0, signal);
+    const page = await searchSpelling(query, 0, signal);
     if (page.total > 0) return { query, ...page };
   }
+  const bySound = await searchSound(asFound);
+  if (bySound.total > 0) return { query: asFound, ...bySound };
   const [shorter] = await suggestNames(core, signal);
-  if (shorter) return { query: shorter.name, ...(await searchPersons(shorter.name, 0, signal)) };
+  if (shorter) return { query: shorter.name, ...(await searchSpelling(shorter.name, 0, signal)) };
   return { query: core, total: 0, persons: [] };
 }
