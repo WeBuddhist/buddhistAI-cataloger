@@ -2019,6 +2019,7 @@
       "fromTitle": "From the title of the text. Please check if it is the same person:",
       "inTibetan": "This name in Tibetan may be:",
       "backToName": "Back to the name found",
+      "colophons": "Colophons of other texts with this name. It may be the same person:",
       "seeAll": "See all {{count}} results",
       "noMatch": "No match in BDRC. Use Search, or try a shorter form of the name.",
       "lookingUp": "Looking in BDRC…",

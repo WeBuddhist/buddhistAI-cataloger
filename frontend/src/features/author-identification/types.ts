@@ -93,6 +93,15 @@ export interface TitleClue {
   title: string;
 }
 
+/** A Sanskrit name in the colophon of another BDRC text, with the words around it. */
+export interface ColophonLine {
+  before: string;
+  name: string;
+  after: string;
+  textId: string;
+  title: string;
+}
+
 /** A person the title points to, with all their names, to compare with those found. */
 export interface TitlePerson {
   person: BdrcPerson;

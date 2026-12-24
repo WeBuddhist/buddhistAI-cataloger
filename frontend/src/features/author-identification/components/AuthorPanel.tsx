@@ -14,6 +14,7 @@ import { BO } from '../labels';
 import { cleanName, FIELD, personLabel, rankByTelling, sameName, telling } from '../utils';
 import { groupNames, samePerson } from '../groups';
 import { tibetanForms } from '../tibetanForms';
+import ColophonLines from './ColophonLines';
 import DuplicateDialog from './DuplicateDialog';
 import PersonDialog from './PersonDialog';
 import PersonReports from './PersonReports';
@@ -1120,7 +1121,14 @@ function BdrcMatches({
   const persons = lookup.data?.persons ?? [];
   const nobody = total === 0 && people.first.length === 0;
   const forms = tibetanForms(name).slice(0, FORMS_SHOWN);
-  if (nobody && forms.length === 0 && people.titleOnly.length === 0 && !inline) return lookup.isError ? failed : <p className="mt-1.5 text-xs text-gray-500">{t('names.noMatch')}</p>;
+  if (nobody && forms.length === 0 && people.titleOnly.length === 0 && !inline) {
+    return (
+      <>
+        {lookup.isError ? failed : <p className="mt-1.5 text-xs text-gray-500">{t('names.noMatch')}</p>}
+        <ColophonLines name={name} />
+      </>
+    );
+  }
 
   const box = typed ?? query;
   const find = (e: FormEvent) => {
@@ -1264,6 +1272,7 @@ function BdrcMatches({
         </>
       )}
       {inTibetan}
+      <ColophonLines name={name} />
     </div>
   );
 }

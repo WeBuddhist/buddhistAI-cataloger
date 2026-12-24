@@ -14,6 +14,7 @@ import { decideDuplicate, fetchDuplicates, removeDuplicate, reportDuplicate } fr
 import { fetchNames, fetchPersonImage, fetchPersonRecord, fetchTerms, isTerm, termFallback } from './api/personRecord';
 import { fetchPersonWorks } from './api/personWorks';
 import { lookupName, searchPersons, suggestNames } from './api/persons';
+import { fetchColophonLines } from './api/colophons';
 import { fetchTitlePersons } from './api/sameTitle';
 import { useActiveTimer } from '@/hooks/useActiveTimer';
 import { addActiveTime, claimTexts, fetchTask, fetchTasks, saveAnswer } from './api/tasks';
@@ -41,6 +42,7 @@ const keys = {
   persons: (name: string) => [...root, 'persons', name] as const,
   suggestions: (name: string) => [...root, 'suggestions', name] as const,
   titlePersons: (title: string, versionIds: string[]) => [...root, 'title-persons', title, versionIds] as const,
+  colophons: (name: string) => [...root, 'colophons', name] as const,
   lookup: (name: string) => [...root, 'lookup', name] as const,
 };
 
@@ -159,6 +161,15 @@ export const useTitlePersons = (title: string, versionIds: string[], enabled: bo
     queryKey: keys.titlePersons(title, versionIds),
     queryFn: ({ signal }) => fetchTitlePersons(title, versionIds, signal),
     enabled,
+    staleTime: 30 * 60_000,
+    ...BDRC_RETRY,
+  });
+
+/** Colophons elsewhere in BDRC that seem to say who has this Sanskrit name. */
+export const useColophonLines = (name: string) =>
+  useQuery({
+    queryKey: keys.colophons(name),
+    queryFn: ({ signal }) => fetchColophonLines(name, signal),
     staleTime: 30 * 60_000,
     ...BDRC_RETRY,
   });
