@@ -3,8 +3,8 @@
 // backend, which sends them on to BDRC.
 import { API_URL } from '@/config/api';
 import { fetchWithAccessToken } from '@/lib/fetchWithAccessToken';
-import type { AnswerPerson, AuthorAnswer, AuthorTask, CollectionAuthor, ExtractedName, SavedAnswer, TaskSummary, TextVersion } from '../types';
-import { isSkipReason, isUnknownAuthor, roleForApi, roleOfCode, UNKNOWN_REASON, unknownReasonOf } from '../guidelines';
+import type { AnswerPerson, AuthorAnswer, AuthorTask, CollectionAuthor, ExtractedName, SavedAnswer, SkippedName, TaskSummary, TextVersion } from '../types';
+import { isSkipReason, isUnknownAuthor, NAME_SKIP, roleForApi, roleOfCode, UNKNOWN_REASON, unknownReasonOf } from '../guidelines';
 import { cleanName, findName, hasTibetan, sameName, wylieToTibetan } from '../utils';
 import { tr } from '../i18n';
 import { scanGroupOf } from '@/features/dedup/api/scans';
@@ -249,10 +249,19 @@ const personOf = (p: ApiAnswerPerson, fallback: number | null): AnswerPerson => 
     : { ...roled, inBdrc: false, name: p.name_bo ?? '' };
 };
 
+const skippedNamesOf = (value: unknown): SkippedName[] =>
+  Array.isArray(value)
+    ? value.flatMap((s) => (typeof s?.name === 'string' && s.reason === UNKNOWN_REASON[NAME_SKIP] ? [{ name: s.name, reason: NAME_SKIP }] : []))
+    : [];
+
 /** Back to the form's shape; null for an answer this tool does not know how to show. */
 export function savedOf(a: ApiAnswer | null | undefined): SavedAnswer | null {
   if (!a) return null;
-  const base = { note: a.note ?? '', savedAt: a.decided_at.endsWith('Z') ? a.decided_at : `${a.decided_at}Z` };
+  const base = {
+    note: a.note ?? '',
+    skippedNames: skippedNamesOf(a.data?.skipped_names),
+    savedAt: a.decided_at.endsWith('Z') ? a.decided_at : `${a.decided_at}Z`,
+  };
   if (a.text_rejected) return isSkipReason(a.reject_reason) ? { ...base, kind: 'skipped', reason: a.reject_reason } : null;
   if (a.person_answer === 'unknown') return { ...base, kind: 'skipped', reason: unknownReasonOf(a.data?.unknown_reason) };
   if (a.persons?.length) return { ...base, kind: 'persons', persons: a.persons.map((p) => personOf(p, a.confidence)) };
@@ -269,14 +278,16 @@ const apiPerson = (p: AnswerPerson): ApiAnswerPerson => ({
 /** The answer as our backend takes it (it adds who answered and sends it to BDRC). */
 function bodyOf(answer: AuthorAnswer, editionId: string) {
   const note = answer.note.trim() || null;
+  // BDRC gets these too, in the same place as the reason the whole text is skipped.
+  const data = answer.skippedNames.length > 0 ? { skipped_names: answer.skippedNames.map((s) => ({ name: s.name, reason: UNKNOWN_REASON[s.reason] })) } : {};
   if (answer.kind === 'skipped') {
     if (!isUnknownAuthor(answer.reason)) {
-      return { edition_id: editionId, text_rejected: true, reject_reason: answer.reason, note };
+      return { edition_id: editionId, text_rejected: true, reject_reason: answer.reason, note, data };
     }
     const unknownReason = UNKNOWN_REASON[answer.reason];
-    return { edition_id: editionId, person_answer: 'unknown', note, ...(unknownReason ? { data: { unknown_reason: unknownReason } } : {}) };
+    return { edition_id: editionId, person_answer: 'unknown', note, data: { ...data, ...(unknownReason ? { unknown_reason: unknownReason } : {}) } };
   }
-  return { edition_id: editionId, persons: answer.persons.map(apiPerson), note };
+  return { edition_id: editionId, persons: answer.persons.map(apiPerson), note, data };
 }
 
 /** Add one visit's active time on a text ("1/5") to mine. `keepalive` lets the request

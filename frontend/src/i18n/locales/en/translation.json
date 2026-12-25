@@ -2023,9 +2023,9 @@
       "checkedOf": "{{done}} of {{count}} answered",
       "statusAdded": "Added to the answer",
       "statusNoted": "Answered (in the note)",
+      "statusSkipped": "Skipped",
       "statusOpen": "Not answered yet",
       "noteSame": "same person as {{person}}",
-      "noteMentioned": "only mentioned in the text",
       "noteUnsure": "not sure who this is",
       "shownOf": "{{shown}} of {{total}}",
       "showMore": "Show more",
@@ -2043,7 +2043,7 @@
     },
     "check": {
       "title": "Other names in this text",
-      "description": "For each name below, choose who it is. Then save your answer.",
+      "description": "For each name: add the person, skip the name, or write a note. The author you added is still sent.",
       "left_one": "{{count}} name left",
       "left_other": "{{count}} names left",
       "backHint": "Set the role and how sure you are for the person you added.",
@@ -2051,7 +2051,8 @@
       "back": "Back to the answer",
       "note": "Note (sent with the answer)",
       "notePlaceholder": "Anything that helps, e.g. who the sponsor is…",
-      "noteHint": "Your choices above are written here. You can add more; it is the same note as in the panel."
+      "noteHint": "It is the same note as in the panel.",
+      "withNote": "Your note is sent with the answer."
     },
     "why": {
       "version": "BDRC gives them as the author of a version of this text:",
@@ -2078,10 +2079,10 @@
     },
     "who": {
       "same": "The same person as <name>{{person}}</name>",
-      "mentioned": "Only mentioned in the text",
-      "mentionedHint": "A sponsor, or someone praised or quoted…",
-      "unsure": "I'm not sure",
-      "unsureHint": "Written in the note, so a reviewer can check."
+      "skip": "Skip this name:",
+      "skippedHint": "Reviewers can see this reason.",
+      "skippedNames": "Names skipped",
+      "notedHint": "Written in the note."
     },
     "overview": {
       "allBatches": "All batches",

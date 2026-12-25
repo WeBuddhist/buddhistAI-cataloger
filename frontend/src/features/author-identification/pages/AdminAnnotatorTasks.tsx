@@ -5,6 +5,7 @@ import AvatarWrapper from '@/components/AvatarWrapper';
 import { Input } from '@/components/ui/input';
 import type { AnnotatorTask, TaskStatus } from '../api/admin';
 import { savedOf, tibetan, type ApiAnswer } from '../api/tasks';
+import SkippedNames from '../components/SkippedNames';
 import { roleLabel, skipLabel } from '../guidelines';
 import { useAnnotatorTasks } from '../hooks';
 import { useT } from '../i18n';
@@ -226,6 +227,7 @@ export function AnswerSummary({ answer: given }: Readonly<{ answer: ApiAnswer }>
           ))}
         </ul>
       )}
+      <SkippedNames names={answer.skippedNames} />
       {/* A line per name found, as written; in the Tibetan font (not slanted), as the names are. */}
       {answer.note && <p className="font-monlam text-xs leading-relaxed break-words whitespace-pre-line text-gray-600">{answer.note}</p>}
     </div>

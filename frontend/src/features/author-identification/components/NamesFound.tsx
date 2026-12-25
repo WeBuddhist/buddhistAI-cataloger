@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useNameLookup, usePersonSearch, usePrefetchPerson } from '../hooks';
+import { NAME_SKIP, skipHint, skipLabel } from '../guidelines';
 import type { BdrcPerson, CollectionAuthor, NameCandidate, TextVersion } from '../types';
 import type { NamePeople } from '../clues';
 import { BO } from '../labels';
@@ -31,11 +32,8 @@ export interface NameGroup {
   words: string[];
 }
 
-/** The quick answers for a name whose person is not added: each a line of the note. */
-export type NameMark = 'same' | 'mentioned' | 'unsure';
-
-/** What the annotator did about a name: added a person, answered in the note, or nothing yet. */
-export type NameStatus = { kind: 'added' } | { kind: 'noted'; line: string; mark: NameMark } | { kind: 'open' };
+/** What the annotator did about a name: added a person, said in the note whom it is the same as, skipped it, or nothing yet. */
+export type NameStatus = { kind: 'added' } | { kind: 'noted'; line: string } | { kind: 'skipped' } | { kind: 'open' };
 
 /** A name found, what was done about it, and whom BDRC's records point to for it. */
 export interface NameEntry {
@@ -53,13 +51,15 @@ export interface ReportedFrom {
   title: string;
 }
 
-/** Dealing with the names found: add a person from BDRC, or answer in the note. */
+/** Dealing with the names found: add a person from BDRC, say whom a name is the same as, or skip it. */
 export interface Picking {
   pickedIds: string[];
   /** Pick a person for a name found, or take them back. */
   onPick: (person: BdrcPerson, foundName?: string) => void;
-  /** `person`: for "same", who, as the note says it. */
-  onMark: (name: string, mark: NameMark, person?: string) => void;
+  /** The same person as one already added (`person`, as the note says it): written in the note. */
+  onSame: (name: string, person: string) => void;
+  /** Not added, as they couldn't find who it is: kept with the answer, not in the note. */
+  onSkip: (name: string) => void;
   /** The quick answer taken back. */
   onClear: (name: string) => void;
   /** The persons added so far: their name, and how the note names them. */
@@ -152,7 +152,7 @@ function NameBox({
 }: Readonly<{ entry: NameEntry; n: number; count: number; picking?: Picking; header: ReactNode; children?: ReactNode }>) {
   const t = useT();
   const answered = status.kind !== 'open';
-  const said = { added: 'names.statusAdded', noted: 'names.statusNoted', open: 'names.statusOpen' }[status.kind];
+  const said = { added: 'names.statusAdded', noted: 'names.statusNoted', skipped: 'names.statusSkipped', open: 'names.statusOpen' }[status.kind];
   const several = count > 1;
   // With one name, only once someone else is added: until then the people are the question.
   const quick = picking && status.kind !== 'added' && (several || answered || picking.chosen.length > 0);
@@ -232,7 +232,7 @@ function Places({ candidate, versions, onShowEvidence, onShowVersion }: Readonly
 
 const ANSWER = 'cursor-pointer rounded-md border px-2.5 py-1 text-left text-[13px] transition-colors';
 
-/** For a name whose person is not added: whom it is the same as, or why not. Each writes a line in the note; again takes it back. */
+/** For a name whose person is not added: whom it is the same as (a line in the note), or skip it. Again takes it back. */
 function QuickAnswers({ name, status, picking }: Readonly<{ name: string; status: NameStatus; picking: Picking }>) {
   const t = useT();
   const noted = status.kind === 'noted' ? status : null;
@@ -249,22 +249,30 @@ function QuickAnswers({ name, status, picking }: Readonly<{ name: string; status
       {label}
     </button>
   );
+  const skipId = useId();
   return (
-    <div className="mt-3">
-      <div className="flex flex-wrap gap-1.5">
-        {picking.chosen.map((p) =>
-          answer(
-            `same ${p.label}`,
-            noted?.mark === 'same' && noted.line.includes(p.label),
-            <Trans t={t} i18nKey="who.same" values={{ person: p.name }} components={{ name: <span className="font-monlam" /> }} />,
-            () => picking.onMark(name, 'same', p.label),
-            p.label,
-          ),
-        )}
-        {answer('mentioned', noted?.mark === 'mentioned', t('who.mentioned'), () => picking.onMark(name, 'mentioned'), t('who.mentionedHint'))}
-        {answer('unsure', noted?.mark === 'unsure', t('who.unsure'), () => picking.onMark(name, 'unsure'))}
+    <div className="mt-3 space-y-2">
+      {picking.chosen.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {picking.chosen.map((p) =>
+            answer(
+              `same ${p.label}`,
+              Boolean(noted?.line.includes(p.label)),
+              <Trans t={t} i18nKey="who.same" values={{ person: p.name }} components={{ name: <span className="font-monlam" /> }} />,
+              () => picking.onSame(name, p.label),
+              p.label,
+            ),
+          )}
+        </div>
+      )}
+      <div role="group" aria-labelledby={skipId} className="flex flex-wrap items-center gap-1.5">
+        <span id={skipId} className="mr-0.5 text-[13px] text-gray-600">
+          {t('who.skip')}
+        </span>
+        {answer('skip', status.kind === 'skipped', skipLabel(NAME_SKIP), () => picking.onSkip(name), skipHint(NAME_SKIP))}
       </div>
-      {noted && <p className="mt-1.5 text-xs text-gray-500">{t('who.unsureHint')}</p>}
+      {noted && <p className="text-xs text-gray-500">{t('who.notedHint')}</p>}
+      {status.kind === 'skipped' && <p className="text-xs text-gray-500">{t('who.skippedHint')}</p>}
     </div>
   );
 }
@@ -679,8 +687,9 @@ function MatchRow({
 }
 
 /**
- * On Submit, while a name is not answered for: those names, each with its people and the quick
- * answers. They stay in the box once answered, so the answer can still be changed; it saves once all are.
+ * On Submit, while a name is not answered for: those names, each with its people and a skip.
+ * They stay in the box once answered, so the answer can still be changed. It saves once all are,
+ * or once the annotator has written about them in the note in their own words.
  */
 export function NameCheckDialog({
   open,
@@ -689,7 +698,10 @@ export function NameCheckDialog({
   versions,
   picking,
   note,
+  noteWritten,
   onNoteChange,
+  noteOpen,
+  onNoteOpen,
   ready,
   saving,
   onSave,
@@ -700,9 +712,13 @@ export function NameCheckDialog({
   entries: NameEntry[];
   versions: TextVersion[];
   picking: Picking;
-  /** The answer's note, the same as in the panel: the quick answers show here as they are written. */
+  /** The answer's note, the same as in the panel, and opened as there. */
   note: string;
+  /** There is more in it than whom a name is the same as: the annotator's own words. */
+  noteWritten: boolean;
   onNoteChange: (note: string) => void;
+  noteOpen: boolean;
+  onNoteOpen: () => void;
   /** The answer is complete (each person added has a role and how sure). */
   ready: boolean;
   saving: boolean;
@@ -712,6 +728,11 @@ export function NameCheckDialog({
   const scope = useToolScope();
   const noteId = useId();
   const left = entries.filter((e) => e.status.kind === 'open').length;
+  const dealtWith = left === 0 || noteWritten;
+  let hint = '';
+  if (!dealtWith) hint = t('check.left', { count: left });
+  else if (!ready) hint = t('check.backHint');
+  else if (left > 0) hint = t('check.withNote');
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
@@ -733,31 +754,40 @@ export function NameCheckDialog({
             </NameBox>
           ))}
           <div className="border-t border-gray-200 pt-3 pb-1 text-sm">
-            <label htmlFor={noteId} className="mb-1 block font-medium text-gray-700">
-              {t('check.note')}
-            </label>
-            <Textarea
-              id={noteId}
-              rows={3}
-              value={note}
-              onChange={(e) => onNoteChange(e.target.value)}
-              placeholder={t('check.notePlaceholder')}
-              className={`font-monlam text-base md:text-base ${FIELD}`}
-            />
-            <p className="mt-1 text-xs text-gray-500">{t('check.noteHint')}</p>
+            {noteOpen ? (
+              <>
+                <label htmlFor={noteId} className="mb-1 block font-medium text-gray-700">
+                  {t('check.note')}
+                </label>
+                <Textarea
+                  id={noteId}
+                  rows={3}
+                  value={note}
+                  onChange={(e) => onNoteChange(e.target.value)}
+                  placeholder={t('check.notePlaceholder')}
+                  className={`font-monlam text-base md:text-base ${FIELD}`}
+                />
+                <p className="mt-1 text-xs text-gray-500">{t('check.noteHint')}</p>
+              </>
+            ) : (
+              <button type="button" onClick={onNoteOpen} className={`inline-flex items-center gap-1 ${LINK}`}>
+                <Plus className="h-3.5 w-3.5" aria-hidden /> {t('panel.addNote')}
+              </button>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-gray-200 px-4 py-3 sm:px-5">
-          <span className="text-xs text-gray-500">{left > 0 ? t('check.left', { count: left }) : !ready && t('check.backHint')}</span>
-          {left === 0 && ready ? (
-            <Button className="h-9 cursor-pointer bg-green-600 text-white hover:bg-green-700" disabled={saving} onClick={onSave}>
-              {t('check.save')}
-            </Button>
-          ) : (
+          <span className="text-xs text-gray-600" role="status">
+            {hint}
+          </span>
+          <div className="ml-auto flex flex-wrap gap-2">
             <Button variant="outline" className="h-9 cursor-pointer bg-white" onClick={onClose}>
               {t('check.back')}
             </Button>
-          )}
+            <Button className="h-9 cursor-pointer bg-green-600 text-white hover:bg-green-700" disabled={!dealtWith || !ready || saving} onClick={onSave}>
+              {t('check.save')}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

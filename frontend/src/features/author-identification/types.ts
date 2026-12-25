@@ -152,9 +152,15 @@ export type AnswerPerson = { role: PersonRole; roleOther?: string; confidence: n
   | { inBdrc: false; name: string }
 );
 
+/** A name found in the text that the annotator looked at and did not add, and why. */
+export interface SkippedName {
+  name: string;
+  reason: SkipReason;
+}
+
 /** The persons of the text, each in a role and with how sure the annotator is of them (1 to 5),
  * at least one; or the text skipped. The note holds anything else about the authors. */
-export type AuthorAnswer = { note: string } & (
+export type AuthorAnswer = { note: string; skippedNames: SkippedName[] } & (
   | { kind: 'persons'; persons: AnswerPerson[] }
   | { kind: 'skipped'; reason: SkipReason }
 );

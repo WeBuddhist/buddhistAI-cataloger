@@ -5,15 +5,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { CONFIDENCE, confidenceHint, PERSON_ROLES, roleLabel, skipHint, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
+import { CONFIDENCE, confidenceHint, NAME_SKIP, PERSON_ROLES, roleLabel, skipHint, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
 import { useNameLookups, usePersonsByIds, usePersonSearch, useSaveAnswer, useTitlePersons } from '../hooks';
 import type { AnswerPerson, AuthorAnswer, BdrcPerson, CollectionAuthor, NameCandidate, SavedAnswer, TextVersion } from '../types';
 import { combineClues } from '../clues';
 import { cleanName, FIELD, personLabel, telling } from '../utils';
 import { groupNames, samePerson } from '../groups';
 import { isSanskritName } from '../sanskrit';
-import NamesFound, { NameCheckDialog, type NameEntry, type NameGroup, type NameMark, type NameStatus, type Picking } from './NamesFound';
+import NamesFound, { NameCheckDialog, type NameEntry, type NameGroup, type NameStatus, type Picking } from './NamesFound';
 import PersonSearch from './PersonSearch';
+import SkippedNames from './SkippedNames';
 import { useT } from '../i18n';
 import { useToolScope } from '../tibetan';
 
@@ -35,7 +36,7 @@ const keyOf = (p: AnswerPerson) => `${p.inBdrc ? p.personId : p.name}|${p.role}`
 
 /** A line of the note about a name found starts with the name, so it can be found and taken back. */
 const notePrefix = (name: string) => `${cleanName(name)} — `;
-// The languages a quick answer's line in the note may be in (any other falls back to English).
+// The languages a name's line in the note may be in (any other falls back to English).
 const NOTE_LANGUAGES = ['en', 'bo'];
 const NOTE_WRITTEN_IN = 'bo';
 const noteLineOf = (note: string, name: string) => note.split('\n').find((l) => l.startsWith(notePrefix(name)));
@@ -107,6 +108,8 @@ export default function AuthorPanel({
   const [reason, setReason] = useState<SkipReason | null>(saved?.kind === 'skipped' ? saved.reason : null);
   const [note, setNote] = useState(saved?.note ?? '');
   const [noteOpen, setNoteOpen] = useState(Boolean(saved?.note));
+  // The names found that are not added: they couldn't find who it is.
+  const [skippedNames, setSkippedNames] = useState<string[]>(() => (saved?.skippedNames ?? []).map((s) => s.name));
 
   const chooseKind = (next: PanelStep) => {
     onKindChange(next);
@@ -123,9 +126,8 @@ export default function AuthorPanel({
     }
     if (foundName) setPickedFor((current) => ({ ...current, [b.id]: foundName }));
     setPersons((current) => [...current, { inBdrc: true, personId: b.id, name: b.nameBo, role: 'author', confidence: null }]);
-    // The names they answer for are no longer "not sure who this is".
-    const answered = groups.filter((g, i) => g.key === foundName || peopleOf[i].some((p) => p.id === b.id));
-    setNote((current) => answered.reduce((text, g) => withoutLine(text, g.key), current));
+    // The names they answer for are no longer skipped.
+    clearNames(groups.flatMap((g, i) => (g.key === foundName || peopleOf[i].some((p) => p.id === b.id) ? [g.key] : [])));
   };
   /** Persons taken back, with the note lines that say a name is the same person as them. */
   const takeBack = (isThem: (p: AnswerPerson, index: number) => boolean) => {
@@ -135,7 +137,7 @@ export default function AuthorPanel({
     setNote((current) =>
       groups.reduce((text, g) => {
         const line = noteLineOf(text, g.key);
-        const same = line != null && markOf(line, g.key) === 'same';
+        const same = line != null && !saysUnsure(line, g.key);
         return same && (left.length === 0 || gone.some((p) => line.includes(inNote(p)))) ? withoutLine(text, g.key) : text;
       }, current),
     );
@@ -144,8 +146,8 @@ export default function AuthorPanel({
     const clean = cleanName(name);
     if (!clean) return;
     setPersons((current) => [...current, { inBdrc: false, name: clean, role: 'author', confidence: null }]);
-    // Known after all: no longer "not sure who this is".
-    setNote((current) => withoutLine(current, foundAs(clean)));
+    // Known after all: no longer skipped.
+    clearNames([foundAs(clean)]);
     setName('');
   };
   const changePerson = (index: number, change: PersonChange) =>
@@ -157,8 +159,8 @@ export default function AuthorPanel({
   };
 
   // The names found, one entry per person, each looked up in BDRC on its own (only while
-  // choosing persons), and whether the annotator has dealt with it: added the person, or
-  // answered in the note.
+  // choosing persons), and whether the annotator has dealt with it: added the person, said
+  // whom it is the same as, or skipped it.
   const choosing = kind === 'person';
   const groups = useMemo<NameGroup[]>(
     () =>
@@ -196,12 +198,11 @@ export default function AuthorPanel({
     ...clues.names[i].titleOnly,
     ...ofCollection.filter((c) => c.group === i).map((c) => c.person),
   ]);
-  const markOf = (line: string, name: string): NameMark => {
+  /** A name's line in the note may skip it (as "can't tell which person" does); else it says whom it is the same as. */
+  const saysUnsure = (line: string, name: string) => {
     const said = line.slice(notePrefix(name).length);
     // Written in the language the screen was in then, and kept so: read in either.
-    const saidAs = (key: string) => NOTE_LANGUAGES.some((lng) => said === t(key, { lng }));
-    if (saidAs('names.noteMentioned')) return 'mentioned';
-    return saidAs('names.noteUnsure') ? 'unsure' : 'same';
+    return NOTE_LANGUAGES.some((lng) => said === t('names.noteUnsure', { lng }));
   };
   const entries = groups.map((group, i): NameEntry => {
     const added = persons.some((p) =>
@@ -210,7 +211,8 @@ export default function AuthorPanel({
     const line = noteLineOf(note, group.key);
     let status: NameStatus = { kind: 'open' };
     if (added) status = { kind: 'added' };
-    else if (line) status = { kind: 'noted', line, mark: markOf(line, group.key) };
+    else if (skippedNames.includes(group.key) || (line && saysUnsure(line, group.key))) status = { kind: 'skipped' };
+    else if (line) status = { kind: 'noted', line };
     return { group, status, people: clues.names[i], ofCollection: ofCollection.filter((c) => c.group === i).map((c) => c.person) };
   });
   const openGroups = entries.flatMap((e) => (e.status.kind === 'open' ? [e.group] : []));
@@ -223,39 +225,43 @@ export default function AuthorPanel({
       .split('\n')
       .filter((l) => !l.startsWith(notePrefix(name)))
       .join('\n');
-  // An answer written into the note replaces the one before for that name.
+  /** What was answered about these names, taken back: their lines in the note and their skips. */
+  const clearNames = (names: string[]) => {
+    setNote((current) => names.reduce((text, name) => withoutLine(text, name), current));
+    setSkippedNames((current) => current.filter((name) => !names.includes(name)));
+  };
+  const skipName = (name: string) => {
+    clearNames([name]);
+    setSkippedNames((current) => [...current, name]);
+  };
+  // A line written into the note replaces what was answered before for that name.
   // Written in Tibetan whatever the screen's language, so BDRC gets these lines in one language
   // (as annotators write their notes); lines from before are still read in either.
-  const markName = (name: string, what: NameMark, person = '') => {
-    const lng = NOTE_WRITTEN_IN;
-    let said = t('names.noteUnsure', { lng });
-    if (what === 'mentioned') said = t('names.noteMentioned', { lng });
-    if (what === 'same') said = t('names.noteSame', { person, lng });
+  const writeLine = (name: string, said: string) => {
     const line = `${notePrefix(name)}${said}`;
-    setNote((current) => {
-      const rest = withoutLine(current, name);
-      return rest.trim() ? `${rest.trimEnd()}\n${line}` : line;
-    });
+    clearNames([name]);
+    setNote((current) => (current.trim() ? `${current.trimEnd()}\n${line}` : line));
     setNoteOpen(true);
   };
   /** A name typed, as the name found it is (its note line starts with that), else as typed. */
   const foundAs = (typed: string) => groups.find((g) => g.names.some((n) => samePerson(n, typed)))?.key ?? typed;
   // A Sanskrit name whose person they can't tell: the text is skipped, and the note keeps the name.
   const cantTell = () => {
-    markName(foundAs(cleanName(name)), 'unsure');
+    writeLine(foundAs(cleanName(name)), t('names.noteUnsure', { lng: NOTE_WRITTEN_IN }));
     setReason('author_not_found');
     onKindChange('skipped');
   };
   const picking: Picking = {
     pickedIds,
     onPick: pick,
-    onMark: markName,
-    onClear: (name) => setNote((current) => withoutLine(current, name)),
+    onSame: (name, person) => writeLine(name, t('names.noteSame', { person, lng: NOTE_WRITTEN_IN })),
+    onSkip: skipName,
+    onClear: (name) => clearNames([name]),
     chosen: [...new Map(persons.map((p) => [inNote(p), { name: p.name, label: inNote(p) }])).values()],
   };
 
-  // Before saving, every person found is answered for: those not yet, when Submit was
-  // pressed, are asked about in a box (kept in it while being answered).
+  // Before saving, those names not answered for when Submit was pressed are asked about in a
+  // box (kept in it while being answered); a note in their own words will do as well.
   const [checking, setChecking] = useState<string[] | null>(null);
 
   const keys = persons.map(keyOf);
@@ -263,7 +269,8 @@ export default function AuthorPanel({
   const roleMissing = persons.some((p) => p.role === 'other' && !p.roleOther?.trim());
   const sureMissing = persons.some((p) => p.confidence == null);
   const draft = (): AuthorAnswer | null => {
-    const noted = { note: note.trim() };
+    const skips = entries.flatMap(({ group, status }) => (status.kind === 'skipped' && skippedNames.includes(group.key) ? [{ name: group.key, reason: NAME_SKIP }] : []));
+    const noted = { note: note.trim(), skippedNames: skips };
     if (kind === 'other') return null;
     if (kind === 'skipped') return reason ? { kind, reason, ...noted } : null;
     if (skipsItself) return { kind: 'skipped', reason: skipReason, ...noted };
@@ -331,6 +338,11 @@ export default function AuthorPanel({
                   </li>
                 ))}
               </ul>
+            )}
+            {saved.skippedNames.length > 0 && (
+              <div className="mt-3">
+                <SkippedNames names={saved.skippedNames} />
+              </div>
             )}
             {saved.note && (
               <p className="mt-2 whitespace-pre-wrap break-words text-sm text-gray-600">
@@ -490,10 +502,10 @@ export default function AuthorPanel({
         versions={versions}
         picking={picking}
         note={note}
-        onNoteChange={(text) => {
-          setNote(text);
-          setNoteOpen(true);
-        }}
+        noteWritten={note.split('\n').some((l) => l.trim() !== '' && !groups.some((g) => l.startsWith(notePrefix(g.key))))}
+        onNoteChange={setNote}
+        noteOpen={noteOpen}
+        onNoteOpen={() => setNoteOpen(true)}
         ready={Boolean(answer)}
         saving={save.isPending}
         onSave={() => {

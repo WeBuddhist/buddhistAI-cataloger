@@ -37,7 +37,8 @@ _NOT_SENT_PERSON = ("person_name",)
 def bdrc_body(a: AuthorAnswer, duplicate_p_ids: list[str] | None = None) -> dict[str, Any]:
     """The answer as BDRC's PUT /editions/batches/{batch}/items/{item} takes it: the persons
     of the text, each in a role, in ``persons``; "I don't know" as ``person_answer``; the
-    other BDRC ids of a person reported twice in ``data.duplicate_p_ids``."""
+    names found that were not added, each with why, in ``data.skipped_names``; the other BDRC
+    ids of a person reported twice in ``data.duplicate_p_ids``."""
     body: dict[str, Any] = {
         "annotator_id": a.user_id,
         # Each person carries their own; the column keeps the first one's, to list answers here.
