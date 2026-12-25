@@ -2046,7 +2046,6 @@
       "description": "For each name: add the person, skip the name, or write a note. The author you added is still sent.",
       "left_one": "{{count}} name left",
       "left_other": "{{count}} names left",
-      "backHint": "Set the role and how sure you are for the person you added.",
       "save": "Save answer",
       "back": "Back to the answer",
       "note": "Note (sent with the answer)",

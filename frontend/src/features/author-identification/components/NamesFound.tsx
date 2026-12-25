@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type ReactNode, type UIEvent } from 'react';
-import { ArrowLeft, Check, Loader2, Plus, Search, Star } from 'lucide-react';
+import { ArrowLeft, Check, Loader2, Plus, Search, Star, X } from 'lucide-react';
 import { Trans } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -7,16 +7,17 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useNameLookup, usePersonSearch, usePrefetchPerson } from '../hooks';
 import { NAME_SKIP, skipHint, skipLabel } from '../guidelines';
-import type { BdrcPerson, CollectionAuthor, NameCandidate, TextVersion } from '../types';
+import type { AnswerPerson, BdrcPerson, CollectionAuthor, NameCandidate, TextVersion } from '../types';
 import type { NamePeople } from '../clues';
 import { BO } from '../labels';
-import { cleanName, FIELD, rankByTelling, sameName, shorterForms, withoutTitles } from '../utils';
+import { cleanName, FIELD, personLabel, rankByTelling, sameName, shorterForms, withoutTitles } from '../utils';
 import { isSanskritName } from '../sanskrit';
 import { tibetanForms } from '../tibetanForms';
 import ColophonLines from './ColophonLines';
 import DuplicateDialog from './DuplicateDialog';
 import PersonDialog from './PersonDialog';
 import PersonReports from './PersonReports';
+import RoleAndSure, { type PersonChange } from './RoleAndSure';
 import { ShortReasons } from './WhySuggested';
 import { useT } from '../i18n';
 import { useToolScope } from '../tibetan';
@@ -39,6 +40,8 @@ export type NameStatus = { kind: 'added' } | { kind: 'noted'; line: string } | {
 export interface NameEntry {
   group: NameGroup;
   status: NameStatus;
+  /** The persons added for it. */
+  added: AnswerPerson[];
   /** Those the text's title points to. */
   people: NamePeople;
   /** Authors of the whole collection with this name. */
@@ -62,6 +65,9 @@ export interface Picking {
   onSkip: (name: string) => void;
   /** The quick answer taken back. */
   onClear: (name: string) => void;
+  /** The persons of the answer, and a change to one: their role, or how sure of them. */
+  persons: AnswerPerson[];
+  onChange: (person: AnswerPerson, change: PersonChange) => void;
   /** The persons added so far: their name, and how the note names them. */
   chosen: { name: string; label: string }[];
 }
@@ -314,11 +320,11 @@ function CollectionBox({
 /**
  * The BDRC persons for a name found, looked up without asking, each to add (or take back) in one
  * click: in one list, the suggested one first. "See all" opens the whole list in place, in a box
- * that scrolls by itself. In the box at Submit (inline), where the panel's search is out of
- * reach, it has a search of its own, filled with the name looked up.
+ * that scrolls by itself. In the box at Submit (inline), where the panel is out of reach, it has
+ * a search of its own, filled with the name looked up, and asks here about a person added.
  */
 function BdrcMatches({
-  entry: { group, people, ofCollection },
+  entry: { group, added, people, ofCollection },
   waiting = false,
   picking,
   inline = false,
@@ -381,6 +387,10 @@ function BdrcMatches({
     </form>
   );
 
+  // Inline, someone added who is not in the list shown now (another search, "Show fewer"): still to be answered about.
+  const addedElsewhere = (shown: BdrcPerson[]) =>
+    inline && <AddedPersons persons={added.filter((a) => a.inBdrc && !shown.some((p) => p.id === a.personId))} picking={picking} />;
+
   // Other forms to search by hand: a Sanskrit name in Tibetan, any other name shorter (or as also written).
   const inTibetan = tibetanForms(name);
   const others = isSanskritName(name) ? [] : [...group.names.map(withoutTitles), ...shorterForms(name)];
@@ -417,6 +427,7 @@ function BdrcMatches({
     return (
       <div>
         {searchBox}
+        {addedElsewhere(found)}
         {!inline && (
           <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 text-xs text-gray-600">
             <SearchedWith label={t('names.searchedWith')} names={[searched]} />
@@ -446,7 +457,7 @@ function BdrcMatches({
         )}
         {found.length > 0 && (
           <>
-            <MatchList persons={found} name={name} searched={searched} picking={picking} reportFrom={reportFrom} list={all} />
+            <MatchList persons={found} name={name} searched={searched} picking={picking} reportFrom={reportFrom} list={all} ask={inline} />
             <MoreRow shown={found.length} total={foundTotal} list={all} />
           </>
         )}
@@ -474,6 +485,7 @@ function BdrcMatches({
   return (
     <div>
       {searchBox}
+      {addedElsewhere(listed)}
       {lookup.isError && (
         <p className="mb-2 text-xs text-red-700">
           {t('names.lookupFailed')}{' '}
@@ -488,7 +500,7 @@ function BdrcMatches({
       {total > 0 && used.length === 1 && !sameName(query, name) && <SearchedWith label={t('names.noExact')} names={used} className="mb-2" />}
       {listed.length > 0 && (
         <>
-          <MatchList persons={listed} name={name} searched={query} picking={picking} reportFrom={reportFrom} list={expanded ? all : undefined} />
+          <MatchList persons={listed} name={name} searched={query} picking={picking} reportFrom={reportFrom} list={expanded ? all : undefined} ask={inline} />
           {expanded ? (
             <MoreRow shown={listed.length} total={Math.max(total, listed.length)} list={all} onFewer={() => setExpanded(false)} />
           ) : (
@@ -533,6 +545,7 @@ function MatchList({
   reportFrom,
   list,
   apart = false,
+  ask = false,
 }: Readonly<{
   persons: BdrcPerson[];
   /** The name found they are listed for: answered once one is added. */
@@ -545,6 +558,8 @@ function MatchList({
   list?: ReturnType<typeof usePersonSearch>;
   /** Under a heading that says why they are listed. */
   apart?: boolean;
+  /** Ask about a person added right under them; else the answer below the panel does. */
+  ask?: boolean;
 }>) {
   const t = useT();
   // Whose details are open.
@@ -560,7 +575,12 @@ function MatchList({
     <>
       <ul className={`divide-y divide-gray-200 rounded-lg border border-gray-300 ${list ? 'max-h-[330px] overflow-y-auto' : 'overflow-hidden'}`} {...scrolls}>
         {persons.map((p, i) => (
-          <MatchRow key={p.id} person={p} added={picking.pickedIds.includes(p.id)} onPick={onPick} onView={() => setViewing(i)} apart={apart} />
+          <MatchRow key={p.id} person={p} added={picking.pickedIds.includes(p.id)} onPick={onPick} onView={() => setViewing(i)} apart={apart}>
+            {ask &&
+              picking.persons
+                .filter((a) => a.inBdrc && a.personId === p.id)
+                .map((a, n) => <RoleAndSure key={n} person={a} onChange={(change) => picking.onChange(a, change)} />)}
+          </MatchRow>
         ))}
       </ul>
       {/* The same details as from the search, with why they are listed. */}
@@ -628,67 +648,96 @@ function MatchRow({
   onPick,
   onView,
   apart,
+  children,
 }: Readonly<{
   person: BdrcPerson;
   added: boolean;
   onPick: (person: BdrcPerson) => void;
   onView: () => void;
   apart: boolean;
+  /** Under them, once added. */
+  children?: ReactNode;
 }>) {
   const t = useT();
   const prefetch = usePrefetchPerson();
   return (
-    <li className={`flex items-start gap-2.5 px-2.5 py-2 ${p.suggested ? 'bg-blue-50' : 'bg-white'}`}>
-      <div className="min-w-0 flex-1">
-        {p.suggested && (
-          <span className="mb-1 inline-flex items-center gap-1 rounded-[4px] bg-blue-900 px-1.5 text-xs font-semibold leading-5 text-white">
-            <Star className="h-3 w-3 fill-current" aria-hidden /> {t('why.suggested')}
-          </span>
-        )}
-        <div className="break-words font-monlam text-base leading-relaxed text-gray-900">{p.nameBo}</div>
-        {/* The name of theirs that was found, when it is another one: why they are here. */}
-        {p.matchedName && (
-          <div className="break-words font-monlam text-sm leading-relaxed text-gray-600">
-            {BO.otherName} {p.matchedName}
+    <li className={`px-2.5 py-2 ${p.suggested ? 'bg-blue-50' : 'bg-white'}`}>
+      <div className="flex items-start gap-2.5">
+        <div className="min-w-0 flex-1">
+          {p.suggested && (
+            <span className="mb-1 inline-flex items-center gap-1 rounded-[4px] bg-blue-900 px-1.5 text-xs font-semibold leading-5 text-white">
+              <Star className="h-3 w-3 fill-current" aria-hidden /> {t('why.suggested')}
+            </span>
+          )}
+          <div className="break-words font-monlam text-base leading-relaxed text-gray-900">{p.nameBo}</div>
+          {/* The name of theirs that was found, when it is another one: why they are here. */}
+          {p.matchedName && (
+            <div className="break-words font-monlam text-sm leading-relaxed text-gray-600">
+              {BO.otherName} {p.matchedName}
+            </div>
+          )}
+          <ShortReasons person={apart ? { ...p, collections: undefined } : p} />
+          <div className="text-xs leading-5 text-gray-600">
+            {p.id}
+            {p.dates && <> · {p.dates}</>} ·{' '}
+            <button
+              type="button"
+              onClick={onView}
+              // Their record takes a while to come: asked for as soon as it looks wanted.
+              onPointerEnter={() => prefetch(p.id)}
+              onFocus={() => prefetch(p.id)}
+              aria-label={t('person.viewDetailsOf', { name: p.nameBo })}
+              className={`text-xs ${LINK}`}
+            >
+              {t('person.viewDetails')}
+            </button>{' '}
+            <PersonReports personId={p.id} />
           </div>
-        )}
-        <ShortReasons person={apart ? { ...p, collections: undefined } : p} />
-        <div className="text-xs leading-5 text-gray-600">
-          {p.id}
-          {p.dates && <> · {p.dates}</>} ·{' '}
-          <button
-            type="button"
-            onClick={onView}
-            // Their record takes a while to come: asked for as soon as it looks wanted.
-            onPointerEnter={() => prefetch(p.id)}
-            onFocus={() => prefetch(p.id)}
-            aria-label={t('person.viewDetailsOf', { name: p.nameBo })}
-            className={`text-xs ${LINK}`}
-          >
-            {t('person.viewDetails')}
-          </button>{' '}
-          <PersonReports personId={p.id} />
         </div>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-pressed={added}
+          aria-label={t(added ? 'names.removeName' : 'names.addName', { name: p.nameBo })}
+          title={added ? t('names.removeName', { name: p.nameBo }) : undefined}
+          onClick={() => onPick(p)}
+          className={`mt-0.5 h-7 shrink-0 cursor-pointer text-xs ${
+            added ? 'border-green-300 bg-green-50 text-green-800 hover:bg-green-100' : 'bg-white text-blue-700 hover:bg-blue-50'
+          }`}
+        >
+          {added ? <Check /> : <Plus />} {t(added ? 'names.added' : 'names.add')}
+        </Button>
       </div>
-      <Button
-        size="sm"
-        variant="outline"
-        aria-pressed={added}
-        aria-label={t(added ? 'names.removeName' : 'names.addName', { name: p.nameBo })}
-        title={added ? t('names.removeName', { name: p.nameBo }) : undefined}
-        onClick={() => onPick(p)}
-        className={`mt-0.5 h-7 shrink-0 cursor-pointer text-xs ${
-          added ? 'border-green-300 bg-green-50 text-green-800 hover:bg-green-100' : 'bg-white text-blue-700 hover:bg-blue-50'
-        }`}
-      >
-        {added ? <Check /> : <Plus />} {t(added ? 'names.added' : 'names.add')}
-      </Button>
+      {children}
     </li>
   );
 }
 
+/** Persons added who are not in the list shown, each with what is asked about them, and to take back. */
+function AddedPersons({ persons, picking }: Readonly<{ persons: AnswerPerson[]; picking: Picking }>) {
+  const t = useT();
+  return persons.map((p, n) => (
+    <div key={n} className="mb-2 rounded-lg border border-green-300 bg-white px-2.5 py-2">
+      <div className="flex items-start gap-2">
+        <span className="min-w-0 flex-1 break-words font-monlam text-base leading-relaxed text-gray-900">{personLabel(p)}</span>
+        <button
+          type="button"
+          onClick={() => p.inBdrc && picking.onPick({ id: p.personId, nameBo: p.name, matchedName: null, dates: null })}
+          aria-label={t('panel.removePerson', { name: p.name })}
+          title={t('panel.removePerson', { name: p.name })}
+          className="mt-1 cursor-pointer rounded p-0.5 text-gray-500 hover:bg-gray-200 hover:text-gray-800"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      <RoleAndSure person={p} onChange={(change) => picking.onChange(p, change)} />
+    </div>
+  ));
+}
+
 /**
- * On Submit, while a name is not answered for: those names, each with its people and a skip.
+ * On Submit, while a name is not answered for: those names, each with its people and a skip; a
+ * person added there is also asked about there, so that the answer can be finished in the box.
  * They stay in the box once answered, so the answer can still be changed. It saves once all are,
  * or once the annotator has written about them in the note in their own words.
  */
@@ -703,7 +752,7 @@ export function NameCheckDialog({
   onNoteChange,
   noteOpen,
   onNoteOpen,
-  ready,
+  missing,
   saving,
   onSave,
 }: Readonly<{
@@ -720,8 +769,8 @@ export function NameCheckDialog({
   onNoteChange: (note: string) => void;
   noteOpen: boolean;
   onNoteOpen: () => void;
-  /** The answer is complete (each person added has a role and how sure). */
-  ready: boolean;
+  /** What the answer still needs (a role, how sure), as said on Submit; '' once complete. */
+  missing: string;
   saving: boolean;
   onSave: () => void;
 }>) {
@@ -732,7 +781,7 @@ export function NameCheckDialog({
   const dealtWith = left === 0 || noteWritten;
   let hint = '';
   if (!dealtWith) hint = t('check.left', { count: left });
-  else if (!ready) hint = t('check.backHint');
+  else if (missing) hint = missing;
   else if (left > 0) hint = t('check.withNote');
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -785,7 +834,7 @@ export function NameCheckDialog({
             <Button variant="outline" className="h-9 cursor-pointer bg-white" onClick={onClose}>
               {t('check.back')}
             </Button>
-            <Button className="h-9 cursor-pointer bg-green-600 text-white hover:bg-green-700" disabled={!dealtWith || !ready || saving} onClick={onSave}>
+            <Button className="h-9 cursor-pointer bg-green-600 text-white hover:bg-green-700" disabled={!dealtWith || missing !== '' || saving} onClick={onSave}>
               {t('check.save')}
             </Button>
           </div>

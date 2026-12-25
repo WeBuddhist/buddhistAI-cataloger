@@ -4,8 +4,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { CONFIDENCE, confidenceHint, NAME_SKIP, PERSON_ROLES, roleLabel, skipHint, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
+import { NAME_SKIP, roleLabel, skipHint, skipLabel, SKIP_REASONS, type SkipReason } from '../guidelines';
 import { useNameLookups, usePersonsByIds, usePersonSearch, useSaveAnswer, useTitlePersons } from '../hooks';
 import type { AnswerPerson, AuthorAnswer, BdrcPerson, CollectionAuthor, NameCandidate, SavedAnswer, TextVersion } from '../types';
 import { combineClues } from '../clues';
@@ -14,9 +13,9 @@ import { groupNames, samePerson } from '../groups';
 import { isSanskritName } from '../sanskrit';
 import NamesFound, { NameCheckDialog, type NameEntry, type NameGroup, type NameStatus, type Picking } from './NamesFound';
 import PersonSearch from './PersonSearch';
+import RoleAndSure, { type PersonChange } from './RoleAndSure';
 import SkippedNames from './SkippedNames';
 import { useT } from '../i18n';
-import { useToolScope } from '../tibetan';
 
 /**
  * Where the annotator is. Step 1 is the search in BDRC ('person'). Only from there, once
@@ -205,15 +204,15 @@ export default function AuthorPanel({
     return NOTE_LANGUAGES.some((lng) => said === t('names.noteUnsure', { lng }));
   };
   const entries = groups.map((group, i): NameEntry => {
-    const added = persons.some((p) =>
+    const added = persons.filter((p) =>
       p.inBdrc ? pickedFor[p.personId] === group.key || peopleOf[i].some((f) => f.id === p.personId) : group.names.some((n) => samePerson(n, p.name)),
     );
     const line = noteLineOf(note, group.key);
     let status: NameStatus = { kind: 'open' };
-    if (added) status = { kind: 'added' };
+    if (added.length > 0) status = { kind: 'added' };
     else if (skippedNames.includes(group.key) || (line && saysUnsure(line, group.key))) status = { kind: 'skipped' };
     else if (line) status = { kind: 'noted', line };
-    return { group, status, people: clues.names[i], ofCollection: ofCollection.filter((c) => c.group === i).map((c) => c.person) };
+    return { group, status, added, people: clues.names[i], ofCollection: ofCollection.filter((c) => c.group === i).map((c) => c.person) };
   });
   const openGroups = entries.flatMap((e) => (e.status.kind === 'open' ? [e.group] : []));
   // Every name answered and nobody added: skipping is what those answers say, so it is not asked again.
@@ -257,6 +256,8 @@ export default function AuthorPanel({
     onSame: (name, person) => writeLine(name, t('names.noteSame', { person, lng: NOTE_WRITTEN_IN })),
     onSkip: skipName,
     onClear: (name) => clearNames([name]),
+    persons,
+    onChange: (person, change) => changePerson(persons.indexOf(person), change),
     chosen: [...new Map(persons.map((p) => [inNote(p), { name: p.name, label: inNote(p) }])).values()],
   };
 
@@ -506,7 +507,7 @@ export default function AuthorPanel({
         onNoteChange={setNote}
         noteOpen={noteOpen}
         onNoteOpen={() => setNoteOpen(true)}
-        ready={Boolean(answer)}
+        missing={missing}
         saving={save.isPending}
         onSave={() => {
           setChecking(null);
@@ -563,8 +564,6 @@ function SkipsItself({
   );
 }
 
-type PersonChange = Partial<Pick<AnswerPerson, 'role' | 'roleOther' | 'confidence'>>;
-
 /**
  * The persons chosen for the text, each with their role and how sure the annotator is of them:
  * the answer as it will be sent (one person or several, the same way).
@@ -611,16 +610,7 @@ function ChosenPersons({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-1 grid grid-cols-1 items-center gap-x-3 gap-y-1 min-[400px]:grid-cols-[max-content_minmax(0,1fr)] min-[400px]:gap-y-2">
-              <RolePicker
-                id={`role-${i}`}
-                value={p.role}
-                onChange={(role) => onChange(i, { role })}
-                other={p.roleOther ?? ''}
-                onOtherChange={(roleOther) => onChange(i, { roleOther })}
-              />
-              <ConfidencePicker id={`sure-${i}`} value={p.confidence} onChange={(confidence) => onChange(i, { confidence })} />
-            </div>
+            <RoleAndSure person={p} onChange={(change) => onChange(i, change)} />
           </li>
         ))}
       </ul>
@@ -775,95 +765,5 @@ function OtherChoices({ onChoose }: Readonly<{ onChoose: (kind: PanelStep) => vo
         </button>
       ))}
     </div>
-  );
-}
-
-const SEGMENT = 'cursor-pointer border-l border-gray-300 text-xs font-semibold transition-colors first:border-l-0';
-const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-blue-50 hover:text-blue-700'}`;
-
-/**
- * The role the person had in the text, from a dropdown (main author at first), each role
- * with what it means. "Other" asks which role, in a box of its own. Cells of the panel's
- * two-column grid.
- */
-function RolePicker({
-  id,
-  value,
-  onChange,
-  other,
-  onOtherChange,
-}: Readonly<{ id: string; value: PersonRole; onChange: (role: PersonRole) => void; other: string; onOtherChange: (other: string) => void }>) {
-  const t = useT();
-  const scope = useToolScope();
-  return (
-    <>
-      <span id={`${id}-label`} className="text-sm font-medium text-gray-700">
-        {t('panel.role')}
-      </span>
-      {/* A dropdown: seven roles are too many to show at once. Each with what it means. */}
-      <Select value={value} onValueChange={(r) => onChange(r as PersonRole)}>
-        <SelectTrigger aria-labelledby={`${id}-label`} size="sm" className={`h-8 w-full bg-white text-sm ${FIELD}`}>
-          <SelectValue>{roleLabel(value)}</SelectValue>
-        </SelectTrigger>
-        <SelectContent className={`${scope} bg-white`}>
-          {/* A role no longer offered (commentator) stays listed for an answer that has it. */}
-          {(PERSON_ROLES.includes(value) ? PERSON_ROLES : [...PERSON_ROLES, value]).map((r) => (
-            <SelectItem key={r} value={r} className="cursor-pointer py-1.5">
-              <span className="flex flex-col items-start">
-                <span className="text-sm text-gray-900">{roleLabel(r)}</span>
-                <span className="text-xs text-gray-500">{t(`roleHint.${r}`)}</span>
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {/* A row of the form like the others: its label in the label column, the box full width. */}
-      {value === 'other' && (
-        <>
-          <label htmlFor={`${id}-other`} className="text-sm font-medium text-gray-700">
-            {t('panel.whichRole')}
-          </label>
-          <Input
-            id={`${id}-other`}
-            value={other}
-            onChange={(e) => onOtherChange(e.target.value)}
-            placeholder={t('panel.whichRolePlaceholder')}
-            autoFocus
-            className={`h-8 w-full ${FIELD}`}
-          />
-        </>
-      )}
-    </>
-  );
-}
-
-/** How sure the annotator is, 1 to 5 (BDRC's scale); required with an author. Cells of the panel's grid. */
-function ConfidencePicker({ id, value, onChange }: Readonly<{ id: string; value: number | null; onChange: (value: number) => void }>) {
-  const t = useT();
-  const hint = value == null ? '' : confidenceHint(value);
-  return (
-    <>
-      <span id={`${id}-label`} className="text-sm font-medium text-gray-700">
-        {t('panel.howSure')}
-      </span>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <div role="radiogroup" aria-labelledby={`${id}-label`} className="inline-flex overflow-hidden rounded-md border border-gray-300">
-          {CONFIDENCE.map((level) => (
-            <button
-              key={level}
-              type="button"
-              role="radio"
-              aria-checked={value === level}
-              title={confidenceHint(level) || undefined}
-              onClick={() => onChange(level)}
-              className={`h-7 w-8 tabular-nums ${segment(value === level)}`}
-            >
-              {level}
-            </button>
-          ))}
-        </div>
-        <span className="min-w-0 text-xs text-gray-500">{value == null ? t('panel.scaleHint') : hint || t('panel.levelOf', { n: value })}</span>
-      </div>
-    </>
   );
 }
