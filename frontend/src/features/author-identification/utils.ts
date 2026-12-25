@@ -78,6 +78,16 @@ const TITLES = [
 // Words after a name in a colophon: "… wrote it", "… by".
 const ENDINGS = new Set(['བརྩམས', 'སྦྱར', 'མཛད', 'བྲིས', 'སྡེ', 'གིས', 'ཀྱིས', 'གྱིས', 'ཡིས', 'འིས', 'པའོ', 'བའོ']);
 
+// A prefix letter and its root, with no vowel sign: "དགའ", which needs its "འ" to be read.
+const PREFIXED = /^[གདབམའ][ཀ-ཧ]$/;
+
+/** A syllable without the "of" written onto it: "མཚོའི" → "མཚོ", "དགའི" → "དགའ". */
+function withoutOf(syllable: string): string {
+  if (syllable.length <= 2 || !syllable.endsWith('འི')) return syllable;
+  const stem = syllable.slice(0, -2);
+  return PREFIXED.test(stem) ? `${stem}འ` : stem;
+}
+
 /**
  * The name without a title in front or colophon words behind, as BDRC would have it:
  * "ཤཱཀྱའི་དགེ་སློང་བློ་བཟང་ཐུབ་བསྟན་འཇིགས་མེད་རྒྱ་མཚོའི་སྡེ" → "བློ་བཟང་ཐུབ་བསྟན་འཇིགས་མེད་རྒྱ་མཚོ".
@@ -94,13 +104,59 @@ export function withoutTitles(name: string): string {
   }
   let rest = syllables.slice(start);
   while (rest.length > 2 && ENDINGS.has(rest.at(-1) ?? '')) rest = rest.slice(0, -1);
-  const last = rest.at(-1) ?? '';
   // "རྒྱ་མཚོའི" → "རྒྱ་མཚོ": the ending of "his", written onto the name.
-  if (rest.length >= 2 && last.length > 2 && last.endsWith('འི')) rest = [...rest.slice(0, -1), last.slice(0, -2)];
+  if (rest.length >= 2) rest = [...rest.slice(0, -1), withoutOf(rest.at(-1) ?? '')];
   return rest.length >= 2 ? rest.join('་') : syllables.join('་');
 }
 
 const TITLE_SYLLABLES = new Set(TITLES.flat());
+
+/**
+ * The name itself, where a colophon says "named …" (མིང་ཅན): "སུ་དྷིའི་མིང་ཅན" → "སུ་དྷི",
+ * "མཁན་ཆེན་མིང་ཅན་དགེ་འདུན་རྒྱ་མཚོ" → "དགེ་འདུན་རྒྱ་མཚོ". Null for any other name.
+ */
+export function namedAs(name: string): string | null {
+  const syllables = syllablesOf(cleanName(name));
+  const at = syllables.findIndex((s, i) => s === 'མིང' && syllables[i + 1] === 'ཅན');
+  if (at < 0) return null;
+  const after = syllables.slice(at + 2);
+  const own = after.length >= 2 && after.some((s) => !TITLE_SYLLABLES.has(s)) ? after : syllables.slice(0, at);
+  if (own.length === 0) return null;
+  return withoutTitles([...own.slice(0, -1), withoutOf(own.at(-1) ?? '')].join('་'));
+}
+
+/** Whether a person with these names has this one in any of them, "of" written onto it or not. */
+export function hasNameIn(name: string, names: string[]): boolean {
+  const bare = (text: string) => syllablesOf(text).map(withoutOf);
+  return names.some((n) => within(bare(name), bare(n)));
+}
+
+// Endings that close a word ("དཔལ་བཟང་པོ"), so that a name can be cut after them.
+const SUFFIXES = new Set(['པ', 'པོ', 'བ', 'བོ', 'མ', 'མོ']);
+// Names of one syllable that others are put after.
+const ALONE = new Set(['ཀརྨ', 'པདྨ', 'ཤཱཀྱ', 'རྗེ']);
+const LONG = 7;
+// "Of" and "by" as syllables of their own: a name does not end in one ("ཆོས་ཀྱི").
+const PARTICLES = new Set(['ཀྱི', 'གྱི', 'གི', 'ཡི', 'ཀྱིས', 'གྱིས', 'གིས', 'ཡིས']);
+
+/**
+ * Shorter forms of a Tibetan name worth a search of their own. Such names are mostly made of
+ * words of two syllables, and are not cut inside one: with an odd number of syllables, only
+ * where it is clear where a word ends ("ཀརྨ་བློ་བཟང་རྒྱ་མཚོ" → "བློ་བཟང་རྒྱ་མཚོ").
+ */
+export function shorterForms(name: string): string[] {
+  const syllables = syllablesOf(namedAs(name) ?? withoutTitles(name));
+  const count = syllables.length;
+  if (count < 4 || !hasTibetan(name) || syllables.some((s) => s === 'དང' || /[༠-༩]/.test(s))) return [];
+  const size = count > 4 ? 4 : 2;
+  const first = [...syllables.slice(0, size - 1), withoutOf(syllables[size - 1])];
+  const start = first.join('་');
+  const end = syllables.slice(-size).join('་');
+  if (count % 2 === 0) return PARTICLES.has(first[size - 1]) ? [end] : [end, start];
+  if (SUFFIXES.has(syllables[count - 1])) return count >= LONG && !first.some((s) => SUFFIXES.has(s)) ? [start] : [];
+  const before = syllables[count - size - 1];
+  return count >= LONG || SUFFIXES.has(before) || ALONE.has(before) ? [end] : [];
+}
 
 /** Whether `part`'s syllables come, in order and together, in `whole`'s. */
 export const within = (part: string[], whole: string[]) =>
@@ -117,7 +173,7 @@ export function telling(names: string[]): string[] {
     const core = new Set(syllablesOf(withoutTitles(name)));
     for (const s of syllablesOf(cleanName(name))) {
       // "མཚོའི" is "མཚོ", the name's own syllable with "of" written on.
-      const own = core.has(s) || (s.endsWith('འི') && core.has(s.slice(0, -2)));
+      const own = core.has(s) || core.has(withoutOf(s));
       if (!own && !TITLE_SYLLABLES.has(s) && !ENDINGS.has(s)) words.add(s);
     }
   }
@@ -185,13 +241,13 @@ export const bdrcPage = (id: string) => `${getBdrclink(id)}?uilang=bo`;
 /** The different names found, each once: those of the text itself first, then the most found. */
 export function nameCandidates(names: ExtractedName[]): NameCandidate[] {
   const candidates = new Map<string, NameCandidate>();
-  for (const { name, confidence, versionId, evidence } of names) {
+  for (const { name, confidence, versionId, evidence, inBdrc } of names) {
     const key = cleanName(name);
     const known = candidates.get(key) ?? { name: key, confidence: null, found: [] };
-    known.found.push({ versionId, evidence });
+    known.found.push({ versionId, evidence, inBdrc });
     if (confidence != null) known.confidence = Math.max(confidence, known.confidence ?? 0);
     candidates.set(key, known);
   }
-  const inText = (c: NameCandidate) => (c.found.some((f) => f.versionId == null) ? 0 : 1);
+  const inText = (c: NameCandidate) => (c.found.some((f) => f.versionId == null && !f.inBdrc) ? 0 : 1);
   return [...candidates.values()].sort((a, b) => inText(a) - inText(b) || b.found.length - a.found.length);
 }

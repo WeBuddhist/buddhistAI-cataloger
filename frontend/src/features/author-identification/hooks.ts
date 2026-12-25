@@ -13,7 +13,7 @@ import { fetchAdminTasks, fetchAnnotatorTasks, fetchAnnotators, fetchAnswerHisto
 import { decideDuplicate, fetchDuplicates, removeDuplicate, reportDuplicate } from './api/duplicates';
 import { fetchNames, fetchPersonImage, fetchPersonRecord, fetchTerms, isTerm, termFallback } from './api/personRecord';
 import { fetchPersonWorks } from './api/personWorks';
-import { lookupName, searchPersons, suggestNames } from './api/persons';
+import { fetchPersonsByIds, lookupName, searchPersons, suggestNames } from './api/persons';
 import { fetchColophonLines } from './api/colophons';
 import { fetchTitlePersons } from './api/sameTitle';
 import { useActiveTimer } from '@/hooks/useActiveTimer';
@@ -42,6 +42,7 @@ const keys = {
   persons: (name: string) => [...root, 'persons', name] as const,
   suggestions: (name: string) => [...root, 'suggestions', name] as const,
   titlePersons: (title: string, versionIds: string[]) => [...root, 'title-persons', title, versionIds] as const,
+  personsByIds: (ids: string[]) => [...root, 'persons-by-ids', ids] as const,
   colophons: (name: string) => [...root, 'colophons', name] as const,
   lookup: (name: string) => [...root, 'lookup', name] as const,
 };
@@ -161,6 +162,16 @@ export const useTitlePersons = (title: string, versionIds: string[], enabled: bo
     queryKey: keys.titlePersons(title, versionIds),
     queryFn: ({ signal }) => fetchTitlePersons(title, versionIds, signal),
     enabled,
+    staleTime: 30 * 60_000,
+    ...BDRC_RETRY,
+  });
+
+/** These BDRC persons, by their ids; kept while the text is open. */
+export const usePersonsByIds = (ids: string[]) =>
+  useQuery({
+    queryKey: keys.personsByIds(ids),
+    queryFn: ({ signal }) => fetchPersonsByIds(ids, signal),
+    enabled: ids.length > 0,
     staleTime: 30 * 60_000,
     ...BDRC_RETRY,
   });

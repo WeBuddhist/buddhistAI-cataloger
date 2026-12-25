@@ -5,6 +5,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription } from '@/compone
 import { usePrefetchPerson } from '../hooks';
 import type { BdrcPerson } from '../types';
 import PersonInfobox from './PersonInfobox';
+import WhySuggested from './WhySuggested';
 import { bdrcPage } from '../utils';
 import { useT } from '../i18n';
 import { useToolScope } from '../tibetan';
@@ -88,6 +89,7 @@ export default function PersonDialog({
             </div>
             {/* Keyed so the next person starts at the top, with long lists folded. */}
             <div key={person.id} className="min-h-0 flex-1 overflow-y-auto bg-gray-50 p-4">
+              <WhySuggested person={person} />
               <PersonInfobox person={person} />
             </div>
             <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 px-4 py-3">

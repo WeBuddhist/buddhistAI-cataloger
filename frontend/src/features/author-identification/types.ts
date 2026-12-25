@@ -49,13 +49,15 @@ export interface ExtractedName {
   versionId: string | null;
   /** Quoted from there. */
   evidence: string | null;
+  /** Only in BDRC's record of the text: neither in the text itself nor in a version. */
+  inBdrc?: boolean;
 }
 
 /** The same name, with everywhere it was found. */
 export interface NameCandidate {
   name: string;
   confidence: number | null;
-  found: { versionId: string | null; evidence: string | null }[];
+  found: Pick<ExtractedName, 'versionId' | 'evidence' | 'inBdrc'>[];
 }
 
 /** One deduplicated text to find the author of. `id` is its place in the batch. */
@@ -68,6 +70,21 @@ export interface AuthorTask {
   versions: TextVersion[];
   /** They can differ from one version to another. */
   extractedNames: ExtractedName[];
+  /** Whom BDRC gives for the whole collection a version is in, not for this text. */
+  collectionAuthors: CollectionAuthor[];
+}
+
+/** A BDRC collection a text is in. */
+export interface InCollection {
+  id: string;
+  title: string;
+}
+
+/** An author of the whole collection, who may have nothing to do with the text. */
+export interface CollectionAuthor {
+  id: string;
+  name: string;
+  collections: InCollection[];
 }
 
 export interface BdrcPerson {
@@ -84,6 +101,8 @@ export interface BdrcPerson {
   clue?: TitleClue;
   /** Their name, when it is the Tibetan form of the Sanskrit one looked for. */
   translated?: string;
+  /** BDRC gives them as an author of these collections, which the text is in. */
+  collections?: InCollection[];
 }
 
 /** A BDRC text that names an author: a version of the text, or one with the same or a similar title. */
@@ -117,6 +136,8 @@ export interface PersonPage {
 /** BDRC's persons for a name found, and the form of the name that found them. */
 export interface NameLookup extends PersonPage {
   query: string;
+  /** All forms searched together, when more than that one. */
+  searched?: string[];
 }
 
 /** A shorter form of a name that does find someone. */

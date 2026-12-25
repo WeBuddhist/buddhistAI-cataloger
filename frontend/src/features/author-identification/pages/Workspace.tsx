@@ -225,6 +225,7 @@ export function WorkspaceView({ task, context }: Readonly<{ task: AuthorTask; co
             editionId={task.editionId}
             taskTitle={task.title}
             candidates={candidates}
+            collectionAuthors={task.collectionAuthors}
             versions={task.versions}
             saved={saved}
             kind={kind}

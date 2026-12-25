@@ -3,7 +3,7 @@ import { BO } from '../labels';
 import type { BdrcPerson } from '../types';
 import { useT } from '../i18n';
 import PersonReports from './PersonReports';
-import WhySuggested from './WhySuggested';
+import { ShortReasons } from './WhySuggested';
 
 export default function PersonCard({
   person,
@@ -34,7 +34,7 @@ export default function PersonCard({
               {BO.otherName} {person.matchedName}
             </span>
           )}
-          <WhySuggested person={person} />
+          <ShortReasons person={person} />
         </span>
       </label>
       <div className="flex flex-wrap items-center gap-2 pl-10 pr-2 text-xs text-gray-600">

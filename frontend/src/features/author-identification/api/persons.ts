@@ -3,13 +3,14 @@
 // To move to our backend later: keep the exported functions and change what they call.
 import { msearch, type Hit as BdrcHit } from './bdrc';
 import { personsBySound, type SoundMatch } from './sanskritNames';
-import { boDate, boDigits, cleanName, hasTibetan, nameParts, trimLabel, withoutTitles, wylieToTibetan } from '../utils';
+import { boDate, boDigits, cleanName, hasNameIn, hasTibetan, namedAs, nameParts, trimLabel, withoutTitles, wylieToTibetan } from '../utils';
 import type { BdrcPerson, NameLookup, NameSuggestion, PersonPage } from '../types';
 
 export const PAGE_SIZE = 10;
 
 interface Source {
   prefLabel_bo_x_ewts?: string[];
+  altLabel_bo_x_ewts?: string[];
   prefLabel_en?: string[];
   birthDate?: string;
   deathDate?: string;
@@ -69,16 +70,16 @@ function toPerson(hit: Hit): BdrcPerson {
   };
 }
 
+/** All their Tibetan names. */
+const tibetanNames = ({ _source }: Hit) => [...(_source.prefLabel_bo_x_ewts ?? []), ...(_source.altLabel_bo_x_ewts ?? [])].map(wylieToTibetan);
+
 /** These persons, each with all their Tibetan names. */
 export async function fetchPersonsByIds(ids: string[], signal?: AbortSignal): Promise<{ person: BdrcPerson; names: string[] }[]> {
-  const { hits } = await msearch<Source & { altLabel_bo_x_ewts?: string[] }>(
+  const { hits } = await msearch<Source>(
     { size: ids.length, query: { bool: { filter: [{ term: { type: 'Person' } }, { terms: { _id: ids } }] } } },
     signal,
   );
-  return hits.map((hit) => ({
-    person: toPerson(hit),
-    names: [...(hit._source.prefLabel_bo_x_ewts ?? []), ...(hit._source.altLabel_bo_x_ewts ?? [])].map(wylieToTibetan),
-  }));
+  return hits.map((hit) => ({ person: toPerson(hit), names: tibetanNames(hit) }));
 }
 
 /** A person found by the sound of their Sanskrit name, with that name when it is not their main one. */
@@ -126,20 +127,42 @@ export async function suggestNames(name: string, signal?: AbortSignal): Promise<
 }
 
 /**
+ * For "named …" (མིང་ཅན): the whole and the name itself, searched together, as each finds people
+ * the other would hide. Those with the whole come first. BDRC also answers the whole with people
+ * who only have "named" in their name: they are left out.
+ */
+async function searchNamed(asFound: string, own: string, signal?: AbortSignal): Promise<NameLookup | null> {
+  const [whole, page] = await Promise.all([
+    msearch<Source>(personQuery(asFound, 0, PAGE_SIZE), signal),
+    searchSpelling(own, 0, signal),
+  ]);
+  const first = whole.hits.filter((hit) => hasNameIn(own, tibetanNames(hit))).map(toPerson);
+  const persons = [...first, ...page.persons.filter((p) => !first.some((f) => f.id === p.id))];
+  if (persons.length === 0) return null;
+  return { query: page.total > 0 ? own : asFound, searched: [asFound, own], total: Math.max(page.total, persons.length), persons };
+}
+
+/**
  * BDRC's persons for a name found in the text, without the annotator typing it: the name as
  * found, else without its title and colophon words, else a Sanskrit name spelled another way,
  * else the longest shorter form that finds someone. Says which of them found the persons.
  */
 export async function lookupName(name: string, signal?: AbortSignal): Promise<NameLookup> {
   const asFound = cleanName(name);
-  const core = withoutTitles(asFound);
-  for (const query of new Set([asFound, core])) {
-    if (!query) continue;
-    const page = await searchSpelling(query, 0, signal);
-    if (page.total > 0) return { query, ...page };
+  const own = namedAs(asFound);
+  const core = own ?? withoutTitles(asFound);
+  if (own) {
+    const named = await searchNamed(asFound, own, signal);
+    if (named) return named;
+  } else {
+    for (const query of new Set([asFound, core])) {
+      if (!query) continue;
+      const page = await searchSpelling(query, 0, signal);
+      if (page.total > 0) return { query, ...page };
+    }
   }
-  const bySound = await searchSound(asFound);
-  if (bySound.total > 0) return { query: asFound, ...bySound };
+  const bySound = await searchSound(own ?? asFound);
+  if (bySound.total > 0) return { query: own ?? asFound, ...bySound };
   const [shorter] = await suggestNames(core, signal);
   if (shorter) return { query: shorter.name, ...(await searchSpelling(shorter.name, 0, signal)) };
   return { query: core, total: 0, persons: [] };

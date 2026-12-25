@@ -3,9 +3,9 @@
 // backend, which sends them on to BDRC.
 import { API_URL } from '@/config/api';
 import { fetchWithAccessToken } from '@/lib/fetchWithAccessToken';
-import type { AnswerPerson, AuthorAnswer, AuthorTask, ExtractedName, SavedAnswer, TaskSummary, TextVersion } from '../types';
+import type { AnswerPerson, AuthorAnswer, AuthorTask, CollectionAuthor, ExtractedName, SavedAnswer, TaskSummary, TextVersion } from '../types';
 import { isSkipReason, isUnknownAuthor, roleForApi, roleOfCode, UNKNOWN_REASON, unknownReasonOf } from '../guidelines';
-import { cleanName, findName, hasTibetan, wylieToTibetan } from '../utils';
+import { cleanName, findName, hasTibetan, sameName, wylieToTibetan } from '../utils';
 import { tr } from '../i18n';
 import { scanGroupOf } from '@/features/dedup/api/scans';
 
@@ -32,6 +32,8 @@ interface ApiVersion {
   bdrc_title_bo: string | null;
   collection_title_bo: string | null;
   author_name_bo: string | null;
+  /** The authors BDRC's records give: of the text's own record (work), or of the collection it is in (collected_works). */
+  bdrc_authors?: { p_id: string; name_bo: string | null; via?: string[] }[] | null;
   image_url: string | null;
   volume_id?: string | null;
   rep_id?: string | null;
@@ -81,6 +83,40 @@ function namesOf(persons: ApiPerson[] = [], fallback: string[] = []): ExtractedN
   }
   if (names.length > 0) return names;
   return fallback.map((name) => ({ name, confidence: null, versionId: null, evidence: null }));
+}
+
+/** The authors of the collections the versions are in, but not of the text's own record; those with fewest others first. */
+function collectionAuthorsOf(versions: ApiVersion[]): CollectionAuthor[] {
+  const authors = new Map<string, CollectionAuthor & { ofText: boolean; among: number }>();
+  for (const v of versions) {
+    const given = v.bdrc_authors ?? [];
+    for (const { p_id: id, name_bo, via = [] } of given) {
+      const author = authors.get(id) ?? { id, name: cleanName(name_bo ?? id), collections: [], ofText: false, among: given.length };
+      if (via.includes('work')) author.ofText = true;
+      const root = v.root_mw_id;
+      if (root && !author.collections.some((c) => c.id === root)) author.collections.push({ id: root, title: v.collection_title_bo ?? root });
+      author.among = Math.min(author.among, given.length);
+      authors.set(id, author);
+    }
+  }
+  return [...authors.values()]
+    .filter((a) => !a.ofText)
+    .sort((a, b) => a.among - b.among)
+    .map(({ id, name, collections }) => ({ id, name, collections }));
+}
+
+/**
+ * The names BDRC lists for a text without saying where they are: each with the versions it is
+ * in, else as BDRC's own. The authors of the whole collection are left out: they are listed apart.
+ */
+function placeNames(names: string[], versions: TextVersion[], content: string, ofCollection: CollectionAuthor[]): ExtractedName[] {
+  return names.flatMap((name): ExtractedName[] => {
+    const at = versions.filter((v) => v.nameInVersion && sameName(v.nameInVersion, name));
+    if (at.length > 0) return at.map((v) => ({ name, confidence: null, versionId: v.id, evidence: null }));
+    // Where it is in the text is added for every name found there.
+    if (findName(content, name) || ofCollection.some((a) => sameName(a.name, name))) return [];
+    return [{ name, confidence: null, versionId: null, evidence: null, inBdrc: true }];
+  });
 }
 
 /** Some titles come in Wylie; BDRC's site shows them in Tibetan script, and so do we. */
@@ -160,9 +196,12 @@ export async function fetchTask(id: string, known?: Pick<TaskSummary, 'editionId
   const edition = await request<ApiEdition>(`/editions/${encodeURIComponent(item.edition_id)}`);
   const content = edition.text_bo ?? '';
   const versions = (edition.versions ?? []).map(versionOf);
-  const names = namesOf(edition.persons, item.author_names);
+  const collectionAuthors = collectionAuthorsOf(edition.versions ?? []);
+  const found = namesOf(edition.persons);
+  const listed = item.author_names ?? [];
+  const names = found.length > 0 ? found : placeNames(listed, versions, content, collectionAuthors);
   // A name that is also in the text itself can be shown there, as it is written there.
-  const inText = [...new Set(names.map((n) => cleanName(n.name)))].flatMap((name): ExtractedName[] => {
+  const inText = [...new Set((found.length > 0 ? found.map((n) => n.name) : listed).map(cleanName))].flatMap((name): ExtractedName[] => {
     const written = findName(content, name);
     return written ? [{ name, confidence: null, versionId: null, evidence: written }] : [];
   });
@@ -173,6 +212,7 @@ export async function fetchTask(id: string, known?: Pick<TaskSummary, 'editionId
     content,
     versions,
     extractedNames: [...inText, ...names],
+    collectionAuthors,
   };
 }
 
