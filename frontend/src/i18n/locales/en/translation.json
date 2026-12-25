@@ -2146,6 +2146,8 @@
       "changeAnswer": "Change answer",
       "changed": "Answer changed",
       "confidenceOf": "Confidence: {{n}} of 5",
+      "sanskritName": "This is a Sanskrit name. BDRC may already have this author under a Tibetan name. If you can’t tell who it is, please don’t add a new person.",
+      "cantTell": "I can’t tell which person: skip this text",
       "findInBdrc": "Find the author in BDRC",
       "findSomeoneElse": "Not one of these? Search for someone else",
       "howSure": "How sure are you?",

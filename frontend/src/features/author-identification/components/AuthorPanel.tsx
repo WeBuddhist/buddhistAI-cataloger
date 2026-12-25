@@ -13,6 +13,7 @@ import { combineClues, type CombinedClues, type NamePeople } from '../clues';
 import { BO } from '../labels';
 import { cleanName, FIELD, personLabel, rankByTelling, sameName, telling } from '../utils';
 import { groupNames, samePerson } from '../groups';
+import { isSanskritName } from '../sanskrit';
 import { tibetanForms } from '../tibetanForms';
 import ColophonLines from './ColophonLines';
 import DuplicateDialog from './DuplicateDialog';
@@ -141,6 +142,8 @@ export default function AuthorPanel({
     const clean = cleanName(name);
     if (!clean) return;
     setPersons((current) => [...current, { inBdrc: false, name: clean, role: 'author', confidence: null }]);
+    // Known after all: no longer "not sure who this is".
+    setNote((current) => withoutLine(current, foundAs(clean)));
     setName('');
   };
   const changePerson = (index: number, change: PersonChange) =>
@@ -216,6 +219,14 @@ export default function AuthorPanel({
     });
     setNoteOpen(true);
     setAnother((keys) => keys.filter((k) => k !== name));
+  };
+  /** A name typed, as the name found it is (its note line starts with that), else as typed. */
+  const foundAs = (typed: string) => groups.find((g) => g.names.some((n) => samePerson(n, typed)))?.key ?? typed;
+  // A Sanskrit name whose person they can't tell: the text is skipped, and the note keeps the name.
+  const cantTell = () => {
+    markName(foundAs(cleanName(name)), 'unsure');
+    setReason('author_not_found');
+    onKindChange('skipped');
   };
   // "Another person who worked on this text": nothing written; the person is added instead.
   const [another, setAnother] = useState<string[]>([]);
@@ -384,6 +395,8 @@ export default function AuthorPanel({
             name={name}
             onNameChange={setName}
             onAdd={addNamed}
+            // Not once someone is chosen: skipping would lose them.
+            onCantTell={persons.length === 0 ? cantTell : undefined}
             reason={reason}
             onReasonChange={setReason}
           />
@@ -563,6 +576,7 @@ function OtherStep({
   name,
   onNameChange,
   onAdd,
+  onCantTell,
   reason,
   onReasonChange,
 }: Readonly<{
@@ -572,6 +586,8 @@ function OtherStep({
   onNameChange: (name: string) => void;
   /** Add the name written to the persons of the text. */
   onAdd: () => void;
+  /** Skip the text instead of adding a Sanskrit name whose person they can't tell. */
+  onCantTell?: () => void;
   reason: SkipReason | null;
   onReasonChange: (reason: SkipReason) => void;
 }>) {
@@ -620,6 +636,17 @@ function OtherStep({
                       </Button>
                     </div>
                   </form>
+                  {/* Their Tibetan name may well be in BDRC: a new person would be the same one twice. */}
+                  {isSanskritName(name) && (
+                    <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-gray-800">
+                      <p>{t('panel.sanskritName')}</p>
+                      {onCantTell && (
+                        <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 cursor-pointer whitespace-normal bg-white text-left" onClick={onCantTell}>
+                          {t('panel.cantTell')}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <fieldset className="space-y-2">

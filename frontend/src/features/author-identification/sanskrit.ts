@@ -1,6 +1,6 @@
 // Sanskrit names by their sound: they are spelled in many ways, in texts and in BDRC's records.
 import { toWylie } from 'jsewts';
-import { hasTibetan } from './utils';
+import { hasTibetan, syllablesOf, withoutTitles } from './utils';
 
 // Words Sanskrit names are made of, as BDRC spells them; a person with one is asked for.
 export const WORDS = [
@@ -60,4 +60,24 @@ export function agreement(a: string, b: string): number {
 export function sameSanskrit(a: string, b: string): boolean {
   if (!looksSanskrit(toWylie(a)) || !looksSanskrit(toWylie(b))) return false;
   return agreement(soundOf(a), soundOf(b)) >= SAME_NAME;
+}
+
+// A Tibetan syllable mostly ends in one of these ("བཟང", "གྲགས"); a Sanskrit one in a vowel.
+const CLOSED = /.[གངདནབམའརལས]$/;
+
+// Sanskrit words that are at home in Tibetan names: they do not make a name Sanskrit.
+const LOAN_WORDS = new Set(['པདྨ', 'པདྨའི', 'ཀརྨ', 'ཤཱཀྱ', 'ཤཱཀྱའི', 'པཎ', 'པཎྜི', 'ཙཱ', 'བནྡེ', 'སཱ', 'ཏཱ']);
+
+// Endings only Tibetan names have ("རཏྣ་གླིང་པ").
+const TIBETAN_ENDING = /(^|་)(གླིང་པ|པོ)$/;
+
+/**
+ * Whether a name is Sanskrit as a whole ("ཨརྠ་སིདྡྷ་བཛྲ"), not a Tibetan name with a Sanskrit
+ * word in it ("ཀརྨ་ངེས་ལེགས་བསྟན་འཛིན").
+ */
+export function isSanskritName(name: string): boolean {
+  const syllables = syllablesOf(withoutTitles(name)).filter((s) => !LOAN_WORDS.has(s));
+  const rest = syllables.join('་');
+  if (!hasTibetan(rest) || !looksSanskrit(toWylie(rest)) || TIBETAN_ENDING.test(rest)) return false;
+  return syllables.filter((s) => CLOSED.test(s)).length <= syllables.length / 3;
 }
