@@ -2043,13 +2043,12 @@
     },
     "check": {
       "title": "Other names in this text",
-      "description": "For each name: add the person, skip the name, or write a note. The author you added is still sent.",
+      "description": "Write the other names in the note. Add a person only if you are sure they are an author too, or skip the name.",
       "left_one": "{{count}} name left",
       "left_other": "{{count}} names left",
       "save": "Save answer",
       "back": "Back to the answer",
       "note": "Note (sent with the answer)",
-      "notePlaceholder": "Anything that helps, e.g. who the sponsor is…",
       "noteHint": "It is the same note as in the panel.",
       "withNote": "Your note is sent with the answer."
     },
@@ -2079,7 +2078,7 @@
     "who": {
       "same": "The same person as <name>{{person}}</name>",
       "skip": "Skip this name:",
-      "skippedHint": "Reviewers can see this reason.",
+      "skippedHint": "Admins can see this reason.",
       "skippedNames": "Names skipped",
       "notedHint": "Written in the note."
     },

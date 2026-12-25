@@ -750,8 +750,6 @@ export function NameCheckDialog({
   note,
   noteWritten,
   onNoteChange,
-  noteOpen,
-  onNoteOpen,
   missing,
   saving,
   onSave,
@@ -762,13 +760,11 @@ export function NameCheckDialog({
   entries: NameEntry[];
   versions: TextVersion[];
   picking: Picking;
-  /** The answer's note, the same as in the panel, and opened as there. */
+  /** The answer's note, the same as in the panel. */
   note: string;
   /** There is more in it than whom a name is the same as: the annotator's own words. */
   noteWritten: boolean;
   onNoteChange: (note: string) => void;
-  noteOpen: boolean;
-  onNoteOpen: () => void;
   /** What the answer still needs (a role, how sure), as said on Submit; '' once complete. */
   missing: string;
   saving: boolean;
@@ -803,30 +799,23 @@ export function NameCheckDialog({
               <BdrcMatches entry={entry} picking={picking} inline />
             </NameBox>
           ))}
-          <div className="border-t border-gray-200 pt-3 pb-1 text-sm">
-            {noteOpen ? (
-              <>
-                <label htmlFor={noteId} className="mb-1 block font-medium text-gray-700">
-                  {t('check.note')}
-                </label>
-                <Textarea
-                  id={noteId}
-                  rows={3}
-                  value={note}
-                  onChange={(e) => onNoteChange(e.target.value)}
-                  placeholder={t('check.notePlaceholder')}
-                  className={`font-monlam text-base md:text-base ${FIELD}`}
-                />
-                <p className="mt-1 text-xs text-gray-500">{t('check.noteHint')}</p>
-              </>
-            ) : (
-              <button type="button" onClick={onNoteOpen} className={`inline-flex items-center gap-1 ${LINK}`}>
-                <Plus className="h-3.5 w-3.5" aria-hidden /> {t('panel.addNote')}
-              </button>
-            )}
-          </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-gray-200 px-4 py-3 sm:px-5">
+        {/* Where the guideline has the other names go: open, and in sight however long the names above are. */}
+        <div className="border-t border-gray-200 px-4 pt-2.5 text-sm sm:px-5">
+          <label htmlFor={noteId} className="mb-1 block font-medium text-gray-700">
+            {t('check.note')}
+          </label>
+          <Textarea
+            id={noteId}
+            rows={2}
+            value={note}
+            onChange={(e) => onNoteChange(e.target.value)}
+            placeholder={t('panel.notePlaceholder')}
+            className={`max-h-28 font-monlam text-base md:text-base ${FIELD}`}
+          />
+          <p className="mt-1 text-xs text-gray-500">{t('check.noteHint')}</p>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-5">
           <span className="text-xs text-gray-600" role="status">
             {hint}
           </span>

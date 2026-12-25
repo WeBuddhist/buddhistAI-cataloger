@@ -504,9 +504,10 @@ export default function AuthorPanel({
         picking={picking}
         note={note}
         noteWritten={note.split('\n').some((l) => l.trim() !== '' && !groups.some((g) => l.startsWith(notePrefix(g.key))))}
-        onNoteChange={setNote}
-        noteOpen={noteOpen}
-        onNoteOpen={() => setNoteOpen(true)}
+        onNoteChange={(text) => {
+          setNote(text);
+          setNoteOpen(true);
+        }}
         missing={missing}
         saving={save.isPending}
         onSave={() => {
