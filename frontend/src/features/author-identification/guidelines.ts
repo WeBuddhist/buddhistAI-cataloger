@@ -37,7 +37,7 @@ export const unknownReasonOf = (value: unknown): SkipReason =>
   ALL_SKIP_REASONS.find((r) => UNKNOWN_REASON[r] !== undefined && UNKNOWN_REASON[r] === value) ?? 'author_unknown';
 
 /** The one reason that fits a single name found, not the whole text: it is then not added, and
- * the text is not skipped. Sent to BDRC in data.skipped_names, as data.unknown_reason says it. */
+ * the text is not skipped. Kept with the answer in data.skipped_names, for our reviewers; not sent to BDRC. */
 export const NAME_SKIP: SkipReason = 'author_not_found';
 
 /** In the language chosen (translations: authorIdentification.skip.*). */

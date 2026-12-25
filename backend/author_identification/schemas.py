@@ -91,8 +91,8 @@ class PersonIn(BaseModel):
 
 class SkippedName(BaseModel):
     """A name found in the text that the annotator looked at and did not add: they couldn't find
-    who it is. In data.skipped_names (sent to BDRC as is), next to the persons, where "I don't
-    know" can't be, with the same word as data.unknown_reason."""
+    who it is. In data.skipped_names, with the same word as data.unknown_reason. Kept here for
+    our reviewers; not sent to BDRC."""
 
     model_config = ConfigDict(extra="forbid")
 

@@ -280,7 +280,7 @@ const apiPerson = (p: AnswerPerson): ApiAnswerPerson => ({
 /** The answer as our backend takes it (it adds who answered and sends it to BDRC). */
 function bodyOf(answer: AuthorAnswer, editionId: string) {
   const note = answer.note.trim() || null;
-  // BDRC gets these too, in the same place as the reason the whole text is skipped.
+  // Kept with the answer by our backend, which does not send them to BDRC.
   const data = answer.skippedNames.length > 0 ? { skipped_names: answer.skippedNames.map((s) => ({ name: s.name, reason: UNKNOWN_REASON[s.reason] })) } : {};
   if (answer.kind === 'skipped') {
     if (!isUnknownAuthor(answer.reason)) {

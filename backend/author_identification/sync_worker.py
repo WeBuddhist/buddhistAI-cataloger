@@ -28,17 +28,16 @@ _worker_thread: Optional[threading.Thread] = None
 _stop_event = threading.Event()
 
 
-# Kept in data before roles had their own field, and the person's name, which is only for
-# showing the answer here: neither goes to BDRC.
-_NOT_SENT_DATA = ("role", "role_other", "person_name")
+# Kept in data before roles had their own field, the person's name, which is only for showing
+# the answer here, and the names skipped, which are for our reviewers: none goes to BDRC.
+_NOT_SENT_DATA = ("role", "role_other", "person_name", "skipped_names")
 _NOT_SENT_PERSON = ("person_name",)
 
 
 def bdrc_body(a: AuthorAnswer, duplicate_p_ids: list[str] | None = None) -> dict[str, Any]:
     """The answer as BDRC's PUT /editions/batches/{batch}/items/{item} takes it: the persons
     of the text, each in a role, in ``persons``; "I don't know" as ``person_answer``; the
-    names found that were not added, each with why, in ``data.skipped_names``; the other BDRC
-    ids of a person reported twice in ``data.duplicate_p_ids``."""
+    other BDRC ids of a person reported twice in ``data.duplicate_p_ids``."""
     body: dict[str, Any] = {
         "annotator_id": a.user_id,
         # Each person carries their own; the column keeps the first one's, to list answers here.
