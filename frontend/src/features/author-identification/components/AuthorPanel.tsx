@@ -596,7 +596,8 @@ function ChosenPersons({
           </button>
         )}
       </div>
-      <ul className="max-h-72 space-y-2 overflow-y-auto">
+      {/* Beside the text, shorter on a low screen: Submit stays in sight, with the note open too. */}
+      <ul className="max-h-72 space-y-2 overflow-y-auto lg:max-h-[clamp(9rem,calc(100dvh-32rem),18rem)]">
         {persons.map((p, i) => (
           <li key={`${keyOf(p)}-${i}`} className="rounded-lg border border-gray-200 bg-gray-50/60 px-3 py-2">
             <div className="flex items-start gap-2">

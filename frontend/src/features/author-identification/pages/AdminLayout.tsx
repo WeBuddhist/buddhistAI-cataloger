@@ -28,21 +28,24 @@ export default function AdminLayout({ children }: { readonly children: ReactNode
         <ArrowLeft className="h-4 w-4" /> {t('common.toolName')}
       </Link>
       <h1 className="mt-1 text-2xl font-semibold text-gray-900">{t('admin.title')}</h1>
-      <nav className="mt-4 flex gap-1 border-b border-gray-200">
-        {TABS.map((tab) => (
-          <NavLink
-            key={tab.to}
-            to={tab.to}
-            className={({ isActive }) =>
-              `-mb-px border-b-2 px-4 py-2 text-sm font-medium ${
-                isActive ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-800'
-              }`
-            }
-          >
-            {t(tab.label)}
-          </NavLink>
-        ))}
-      </nav>
+      {/* On a phone the tabs scroll sideways, not the page. */}
+      <div className="mt-4 overflow-x-auto">
+        <nav className="flex min-w-max gap-1 border-b border-gray-200">
+          {TABS.map((tab) => (
+            <NavLink
+              key={tab.to}
+              to={tab.to}
+              className={({ isActive }) =>
+                `-mb-px border-b-2 px-4 py-2 text-sm font-medium ${
+                  isActive ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-800'
+                }`
+              }
+            >
+              {t(tab.label)}
+            </NavLink>
+          ))}
+        </nav>
+      </div>
       {children}
     </div>
   );

@@ -231,7 +231,7 @@ export default function AdminTasks() {
         <p className="text-sm text-red-700">{t('adminTasks.loadFailed', { error: (list.error as Error).message })}</p>
       )}
 
-      <div className={`overflow-x-auto rounded-lg border border-gray-200 bg-white ${list.isFetching && list.data ? 'opacity-70' : ''}`}>
+      <div className={`relative overflow-x-auto rounded-lg border border-gray-200 bg-white ${list.isFetching && list.data ? 'opacity-70' : ''}`}>
         <table className="w-full min-w-[900px] text-sm">
           <thead className="bg-gray-50">
             <tr>
