@@ -49,13 +49,15 @@ export interface ExtractedName {
   versionId: string | null;
   /** Quoted from there. */
   evidence: string | null;
+  /** Only in BDRC's record of the text: neither in the text itself nor in a version. */
+  inBdrc?: boolean;
 }
 
 /** The same name, with everywhere it was found. */
 export interface NameCandidate {
   name: string;
   confidence: number | null;
-  found: { versionId: string | null; evidence: string | null }[];
+  found: Pick<ExtractedName, 'versionId' | 'evidence' | 'inBdrc'>[];
 }
 
 /** One deduplicated text to find the author of. `id` is its place in the batch. */
@@ -68,6 +70,21 @@ export interface AuthorTask {
   versions: TextVersion[];
   /** They can differ from one version to another. */
   extractedNames: ExtractedName[];
+  /** Whom BDRC gives for the whole collection a version is in, not for this text. */
+  collectionAuthors: CollectionAuthor[];
+}
+
+/** A BDRC collection a text is in. */
+export interface InCollection {
+  id: string;
+  title: string;
+}
+
+/** An author of the whole collection, who may have nothing to do with the text. */
+export interface CollectionAuthor {
+  id: string;
+  name: string;
+  collections: InCollection[];
 }
 
 export interface BdrcPerson {
@@ -76,11 +93,53 @@ export interface BdrcPerson {
   /** Another name of theirs, when that is what the search matched. */
   matchedName: string | null;
   dates: string | null;
+  /** Found by the sound of a Sanskrit name: how BDRC's name differs from the one looked for. */
+  reason?: 'spelling' | 'shorter' | 'longer';
+  /** Closer to the name looked for than anyone else found. */
+  suggested?: boolean;
+  /** BDRC gives them as the author of this text elsewhere: where. */
+  clue?: TitleClue;
+  /** Their name, when it is the Tibetan form of the Sanskrit one looked for. */
+  translated?: string;
+  /** BDRC gives them as an author of these collections, which the text is in. */
+  collections?: InCollection[];
+}
+
+/** A BDRC text that names an author: a version of the text, or one with the same or a similar title. */
+export interface TitleClue {
+  kind: 'version' | 'sameTitle' | 'similarTitle';
+  textId: string;
+  title: string;
+}
+
+/** A Sanskrit name in the colophon of another BDRC text, with the words around it. */
+export interface ColophonLine {
+  before: string;
+  name: string;
+  after: string;
+  textId: string;
+  title: string;
+}
+
+/** A person the title points to, with all their names, to compare with those found. */
+export interface TitlePerson {
+  person: BdrcPerson;
+  names: string[];
+  clue: TitleClue;
 }
 
 export interface PersonPage {
   total: number;
   persons: BdrcPerson[];
+}
+
+/** BDRC's persons for a name found, and the form of the name that found them. */
+export interface NameLookup extends PersonPage {
+  query: string;
+  /** All forms searched together, when more than that one. */
+  searched?: string[];
+  /** Other shorter forms of the name that find someone too, when only a shorter form did. */
+  alsoFound?: string[];
 }
 
 /** A shorter form of a name that does find someone. */
@@ -95,9 +154,15 @@ export type AnswerPerson = { role: PersonRole; roleOther?: string; confidence: n
   | { inBdrc: false; name: string }
 );
 
+/** A name found in the text that the annotator looked at and did not add, and why. */
+export interface SkippedName {
+  name: string;
+  reason: SkipReason;
+}
+
 /** The persons of the text, each in a role and with how sure the annotator is of them (1 to 5),
  * at least one; or the text skipped. The note holds anything else about the authors. */
-export type AuthorAnswer = { note: string } & (
+export type AuthorAnswer = { note: string; skippedNames: SkippedName[] } & (
   | { kind: 'persons'; persons: AnswerPerson[] }
   | { kind: 'skipped'; reason: SkipReason }
 );

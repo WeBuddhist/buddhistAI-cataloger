@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
 Role = Literal["annotator", "reviewer", "admin"]
 
@@ -89,6 +89,20 @@ class PersonIn(BaseModel):
         return (who or "", self.role, (self.role_other or "").strip())
 
 
+class SkippedName(BaseModel):
+    """A name found in the text that the annotator looked at and did not add: they couldn't find
+    who it is. In data.skipped_names, with the same word as data.unknown_reason. Kept here for
+    our admins; not sent to BDRC."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=500)
+    reason: Literal["not_found"]
+
+
+_SKIPPED_NAMES = TypeAdapter(list[SkippedName])
+
+
 class AnswerIn(BaseModel):
     """An answer as the browser sends it: the persons of the text, each in a role ("I don't
     know" or a rejected text have none). Who answered is not part of it: the backend adds the
@@ -117,6 +131,8 @@ class AnswerIn(BaseModel):
             raise ValueError('data.unknown_reason is only given with "I don\'t know".')
         if unknown_reason is not None and unknown_reason not in UNKNOWN_REASONS:
             raise ValueError(f"data.unknown_reason is one of {', '.join(UNKNOWN_REASONS)}.")
+        if "skipped_names" in self.data:
+            _SKIPPED_NAMES.validate_python(self.data["skipped_names"])
         if self.text_rejected and _blank(self.reject_reason):
             raise ValueError("A rejected text needs a reason.")
         if not self.text_rejected and not _blank(self.reject_reason):
@@ -176,6 +192,39 @@ class ActiveTimeIn(BaseModel):
 class SyncHealthOut(BaseModel):
     counts: dict[str, int]
     failed: list[AnswerOut]
+
+
+class TaskRowOut(BaseModel):
+    """One text of any batch, as the admins' Tasks list shows it."""
+
+    batch_id: str
+    item_id: int
+    title: str | None
+    # open: not handed to anyone yet; in_progress: handed out, no answer yet; answered:
+    # persons given; skipped: "I don't know" or a rejected text. An answer given at BDRC
+    # directly, not here, reads as answered with no answer.
+    status: Literal["open", "in_progress", "answered", "skipped"]
+    # The text's current (newest) answer saved here, and who gave it.
+    answer: AnswerOut | None
+    answered_by: str | None
+    # Who holds it, while in progress.
+    assigned_to: str | None
+
+
+class TaskPersonOut(BaseModel):
+    user_id: str
+    name: str
+
+
+class TaskListOut(BaseModel):
+    total: int
+    rows: list[TaskRowOut]
+    # Every matching text in order ("batch/item"), not just this page: Previous / Next on a text
+    # go through all of them.
+    ids: list[str]
+    # For the filters: every batch, and everyone who gave a current answer or holds a text.
+    batches: list[str]
+    people: list[TaskPersonOut]
 
 
 class MyTextOut(BaseModel):

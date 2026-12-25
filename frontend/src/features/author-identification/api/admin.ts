@@ -42,6 +42,56 @@ export interface Overview {
 
 export const fetchOverview = () => request<Overview>('/admin/overview');
 
+/** open: not handed out yet; in_progress: handed out, no answer; answered; skipped. */
+export type AdminTaskStatus = 'open' | 'in_progress' | 'answered' | 'skipped';
+
+/** One text of any batch, as the Tasks list shows it. */
+export interface AdminTaskRow {
+  batch_id: string;
+  item_id: number;
+  title: string | null;
+  status: AdminTaskStatus;
+  /** Its current answer saved here, and who gave it; null when none (or given at BDRC directly). */
+  answer: ApiAnswer | null;
+  answered_by: string | null;
+  /** Who holds it, while in progress. */
+  assigned_to: string | null;
+}
+
+/** The current answer's kind: persons in BDRC, not in BDRC, "I don't know", a rejected text, or no answer. */
+export type AdminTaskAnswer = 'bdrc' | 'not_in_bdrc' | 'unknown' | 'rejected' | 'none';
+export type AdminTaskSort = 'id' | 'id_desc' | 'latest';
+
+export interface AdminTaskQuery {
+  /** An item ID (321 or #321) or part of a title. */
+  q?: string;
+  batch?: string;
+  status?: AdminTaskStatus;
+  answer?: AdminTaskAnswer;
+  /** A user id: gave the current answer, or holds the text. */
+  person?: string;
+  sort?: AdminTaskSort;
+  offset: number;
+  limit: number;
+}
+
+export interface AdminTaskList {
+  total: number;
+  rows: AdminTaskRow[];
+  /** Every matching text in order ("batch/item"), not just this page. */
+  ids: string[];
+  /** For the filters: every batch, and everyone who gave a current answer or holds a text. */
+  batches: string[];
+  people: { user_id: string; name: string }[];
+}
+
+/** Every text of every batch, by item ID, searched, filtered and sorted: one page, and how many match. */
+export function fetchAdminTasks({ offset, limit, ...rest }: AdminTaskQuery) {
+  const params = new URLSearchParams({ offset: String(offset), limit: String(limit) });
+  for (const [key, value] of Object.entries(rest)) if (value) params.set(key, value);
+  return request<AdminTaskList>(`/admin/tasks?${params.toString()}`);
+}
+
 /** A period as ISO instants, `until` excluded; both unset = all time. */
 export interface Period {
   since?: string;

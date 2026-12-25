@@ -111,7 +111,6 @@ export function WorkspaceView({ task, context }: Readonly<{ task: AuthorTask; co
   const { ids, saved } = context;
   const index = ids.indexOf(task.id);
   const candidates = useMemo(() => nameCandidates(task.extractedNames), [task.extractedNames]);
-  const predicted = candidates[0]?.name ?? '';
   const { commit: commitActiveTime } = useTextActiveTime(task.id, saved != null, context.countTime);
 
   const [tab, setTab] = useState<SourceTab>('text');
@@ -131,9 +130,10 @@ export function WorkspaceView({ task, context }: Readonly<{ task: AuthorTask; co
     () => task.extractedNames.find((n) => n.versionId == null)?.evidence ?? null,
   );
   const [focusEvidence, setFocusEvidence] = useState(0);
-  const [query, setQuery] = useState(predicted);
-  // The first name is searched straight away; nobody is picked for the annotator.
-  const [searched, setSearched] = useState(predicted);
+  // The annotator's own search. The names found are looked up on their own, each with its people
+  // under it in the author panel; nobody is picked for the annotator.
+  const [query, setQuery] = useState('');
+  const [searched, setSearched] = useState('');
   // A saved skip opens on step 2, where it was given; persons on the search, with their list.
   const [kind, setKind] = useState<PanelStep>(saved?.kind === 'skipped' ? 'skipped' : 'person');
   const [editing, setEditing] = useState(saved == null);
@@ -225,6 +225,7 @@ export function WorkspaceView({ task, context }: Readonly<{ task: AuthorTask; co
             editionId={task.editionId}
             taskTitle={task.title}
             candidates={candidates}
+            collectionAuthors={task.collectionAuthors}
             versions={task.versions}
             saved={saved}
             kind={kind}

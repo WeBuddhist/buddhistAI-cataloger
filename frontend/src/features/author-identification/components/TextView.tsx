@@ -158,8 +158,8 @@ export default function TextView({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-white">
-      <div className="flex h-10 shrink-0 items-center gap-3 border-b border-gray-200 bg-gray-50 px-4 text-sm text-gray-500">
-        <div className="flex h-7 w-60 shrink-0 items-center rounded-md border border-gray-300 bg-white focus-within:border-blue-500 focus-within:ring-[3px] focus-within:ring-blue-500/30 sm:w-72">
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-gray-200 bg-gray-50 px-3 text-sm text-gray-500 sm:gap-3 sm:px-4">
+        <div className="flex h-7 w-60 min-w-0 shrink items-center rounded-md border border-gray-300 bg-white focus-within:border-blue-500 focus-within:ring-[3px] focus-within:ring-blue-500/30 sm:w-72">
           <Search className="ml-2 h-3.5 w-3.5 shrink-0 text-gray-400" aria-hidden />
           <input
             ref={findRef}
@@ -221,15 +221,18 @@ export default function TextView({
           <button
             type="button"
             onClick={jump}
+            // On a phone the arrow alone, its words on hover and for screen readers.
+            aria-label={t(half === 'bottom' ? 'textView.toTop' : 'textView.toEnd')}
+            title={t(half === 'bottom' ? 'textView.toTop' : 'textView.toEnd')}
             className="inline-flex shrink-0 cursor-pointer items-center gap-1 font-medium text-blue-600 underline-offset-2 hover:text-blue-800 hover:underline"
           >
             {half === 'bottom' ? (
               <>
-                <ArrowUpToLine className="h-3.5 w-3.5" /> {t('textView.toTop')}
+                <ArrowUpToLine className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t('textView.toTop')}</span>
               </>
             ) : (
               <>
-                <ArrowDownToLine className="h-3.5 w-3.5" /> {t('textView.toEnd')}
+                <ArrowDownToLine className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t('textView.toEnd')}</span>
               </>
             )}
           </button>

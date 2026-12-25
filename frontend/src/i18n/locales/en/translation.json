@@ -1872,7 +1872,8 @@
         "duplicates": "Duplicates",
         "users": "Users",
         "overview": "Overview",
-        "annotators": "Annotators"
+        "annotators": "Annotators",
+        "tasks": "Tasks"
       },
       "title": "Author Identification admin"
     },
@@ -1995,7 +1996,6 @@
       "worksFailed": "Could not load these from BDRC."
     },
     "names": {
-      "andWrittenIn": "and written in",
       "caution": "A name found is not always the author. Please check.",
       "checkVersions": "check the versions",
       "different": "{{count}} different names",
@@ -2008,7 +2008,79 @@
       "showInText": "Show it in the text",
       "title": "Names found in the texts",
       "version": "Version {{n}}",
-      "writtenIn": "Written in"
+      "add": "Add",
+      "added": "Added",
+      "addName": "Add {{name}}",
+      "removeName": "Remove {{name}}",
+      "fromTitle": "From the title of the text. Please check if it is the same person:",
+      "inTibetan": "Or search in Tibetan:",
+      "backToName": "Back to the name found",
+      "colophons": "This name in colophons of other texts ({{n}})",
+      "seeAll": "See all {{count}} results",
+      "noMatch": "No match in BDRC. Try a shorter form of the name in the search.",
+      "lookingUp": "Looking in BDRC…",
+      "lookupFailed": "Couldn't look in BDRC.",
+      "checkedOf": "{{done}} of {{count}} answered",
+      "statusAdded": "Added to the answer",
+      "statusNoted": "Answered (in the note)",
+      "statusSkipped": "Skipped",
+      "statusOpen": "Not answered yet",
+      "noteSame": "same person as {{person}}",
+      "noteUnsure": "not sure who this is",
+      "shownOf": "{{shown}} of {{total}}",
+      "showMore": "Show more",
+      "showFewer": "Show fewer",
+      "tryShorter": "Try a shorter form of the name, or how it is written in Tibetan.",
+      "byBdrc": "BDRC gives this name for the text",
+      "alsoWritten": "Also written",
+      "noExact": "BDRC has no one with exactly this name. Searched with",
+      "searchedWith": "Searched with",
+      "alsoSearch": "Also search:",
+      "collection": "Authors of the whole collection, in BDRC",
+      "collectionHint": "They are not named in this text. Add one only if they wrote it.",
+      "nameOf": "Name {{n}} of {{count}}",
+      "allResults": "All results"
+    },
+    "check": {
+      "title": "Other names in this text",
+      "description": "Write the other names in the note. Add a person only if you are sure they are an author too, or skip the name.",
+      "left_one": "{{count}} name left",
+      "left_other": "{{count}} names left",
+      "save": "Save answer",
+      "back": "Back to the answer",
+      "note": "Note (sent with the answer)",
+      "noteHint": "It is the same note as in the panel.",
+      "withNote": "Your note is sent with the answer."
+    },
+    "why": {
+      "version": "BDRC gives them as the author of a version of this text:",
+      "sameTitle": "BDRC gives them as the author of a text with the same title:",
+      "similarTitle": "BDRC gives them as the author of a text with a similar title:",
+      "openText": "Open this text on BDRC",
+      "translated": "Their name is this name in Tibetan:",
+      "suggested": "Suggested",
+      "spelling": "BDRC has this name with another spelling:",
+      "shorter": "BDRC has a shorter form of this name:",
+      "longer": "BDRC has a longer form of this name:",
+      "title": "Why this person",
+      "collection": "BDRC gives them as an author of the collection this text is in:",
+      "short": {
+        "version": "Author of a version",
+        "sameTitle": "Same title",
+        "similarTitle": "Similar title",
+        "spelling": "Same name, other spelling",
+        "shorter": "Shorter form of the name",
+        "longer": "Longer form of the name",
+        "translated": "Same name in Tibetan",
+        "collection": "Author of the collection"
+      }
+    },
+    "who": {
+      "same": "The same person as <name>{{person}}</name>",
+      "skip": "Skip this name:",
+      "skippedHint": "Admins can see this reason.",
+      "skippedNames": "Names skipped",
+      "notedHint": "Written in the note."
     },
     "overview": {
       "allBatches": "All batches",
@@ -2067,7 +2139,7 @@
       "seeAnnotators": "See each person’s work"
     },
     "panel": {
-      "addAnotherHint": "To add another person, tick them in the search results.",
+      "addAnotherHint": "To add another person, choose them above.",
       "addNotInBdrc": "Someone not in BDRC",
       "addNote": "Add a note",
       "addPerson": "Add",
@@ -2079,7 +2151,10 @@
       "changeAnswer": "Change answer",
       "changed": "Answer changed",
       "confidenceOf": "Confidence: {{n}} of 5",
+      "sanskritName": "This is a Sanskrit name. BDRC may already have this author under a Tibetan name. If you can’t tell who it is, please don’t add a new person.",
+      "cantTell": "I can’t tell which person: skip this text",
       "findInBdrc": "Find the author in BDRC",
+      "findSomeoneElse": "Not one of these? Search for someone else",
       "howSure": "How sure are you?",
       "levelOf": "{{n}} of 5",
       "missingAdd": "Write the name and press Add",
@@ -2122,7 +2197,9 @@
       "tryAgain": "try again",
       "whichRole": "Which role?",
       "whichRolePlaceholder": "e.g. editor of the collection",
-      "whySkip": "Why are you skipping this text?"
+      "whySkip": "Why are you skipping this text?",
+      "skipsItself": "No author added, so this text will be skipped:",
+      "changeReason": "Change"
     },
     "person": {
       "removeFailed": "Could not remove the report",
@@ -2407,6 +2484,53 @@
       "textFrom": "Text starts on page {{from}}",
       "textFromApprox": "Text starts about page {{from}}",
       "textPagesApproxTitle": "Found by matching the text's words in BDRC's OCR of these scans: it may be a page off."
+    },
+    "adminTasks": {
+      "intro": "Every text of every batch. Search by item ID (as in a report) or by title. Click a text to open it; Previous / Next there go through every text in this list.",
+      "search": "Item ID (e.g. 321) or title",
+      "loadFailed": "Couldn't load the texts: {{error}}",
+      "none": "No texts yet.",
+      "noMatch": "No text matches these filters.",
+      "col": {
+        "text": "Text",
+        "status": "Status",
+        "answer": "Answer",
+        "by": "Answered by"
+      },
+      "status": {
+        "open": "Not started",
+        "in_progress": "In progress",
+        "answered": "Answered",
+        "skipped": "Skipped"
+      },
+      "holds": "With {{name}}",
+      "range": "{{from}}–{{to}} of {{total}}",
+      "count_one": "{{count}} text",
+      "count_other": "{{count}} texts",
+      "filters": "Filters",
+      "sort": "Sort",
+      "any": "Any",
+      "searchChip": "Search",
+      "remove": "Remove",
+      "clear": "Clear all",
+      "filter": {
+        "batch": "Batch",
+        "status": "Status",
+        "answer": "Answer",
+        "person": "Person"
+      },
+      "answer": {
+        "bdrc": "In BDRC",
+        "not_in_bdrc": "Not in BDRC",
+        "unknown": "Don't know",
+        "rejected": "Text rejected",
+        "none": "No answer"
+      },
+      "sorts": {
+        "id": "Item ID, low to high",
+        "id_desc": "Item ID, high to low",
+        "latest": "Latest answer first"
+      }
     }
   }
 }

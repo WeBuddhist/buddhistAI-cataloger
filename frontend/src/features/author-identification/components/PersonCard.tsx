@@ -1,7 +1,9 @@
-import { Copy, X } from 'lucide-react';
+import { Copy } from 'lucide-react';
 import { BO } from '../labels';
-import type { BdrcPerson, DuplicateReport } from '../types';
+import type { BdrcPerson } from '../types';
 import { useT } from '../i18n';
+import PersonReports from './PersonReports';
+import { ShortReasons } from './WhySuggested';
 
 export default function PersonCard({
   person,
@@ -9,9 +11,7 @@ export default function PersonCard({
   onSelect,
   onView,
   onIntent,
-  reports,
   onReport,
-  onRemoveReport,
 }: Readonly<{
   person: BdrcPerson;
   selected: boolean;
@@ -19,11 +19,7 @@ export default function PersonCard({
   onView: () => void;
   /** About to view: the pointer or focus is on the button. */
   onIntent: () => void;
-  /** This person's duplicate reports, unless decided to be someone else. */
-  reports: DuplicateReport[];
   onReport: () => void;
-  /** Take back my report, while no admin has decided it. */
-  onRemoveReport: (report: DuplicateReport) => void;
 }>) {
   const t = useT();
   return (
@@ -38,38 +34,13 @@ export default function PersonCard({
               {BO.otherName} {person.matchedName}
             </span>
           )}
+          <ShortReasons person={person} />
         </span>
       </label>
       <div className="flex flex-wrap items-center gap-2 pl-10 pr-2 text-xs text-gray-600">
         <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-gray-700">{person.id}</span>
         {person.dates && <span className="min-w-0 truncate font-monlam text-sm leading-loose text-gray-700">{person.dates}</span>}
-        {/* Each report a badge; mine, while not decided, with a ✕ to take it back. */}
-        {reports.map((report) => {
-          const other = report.persons.find((p) => p.id !== person.id);
-          if (!other) return null;
-          return (
-            <span
-              key={report.id}
-              title={report.decision ? t('person.sameAsTitle', { id: other.id }) : t('person.reportedTitle', { id: other.id })}
-              className={`inline-flex items-center gap-1 rounded-full py-0.5 pl-2 font-medium ${report.mine && !report.decision ? 'pr-1' : 'pr-2'} ${
-                report.decision ? 'bg-gray-200 text-gray-700' : 'bg-amber-100 text-amber-900'
-              }`}
-            >
-              {report.decision ? t('person.sameAs', { id: other.id }) : t('person.reportedWith', { id: other.id })}
-              {report.mine && !report.decision && (
-                <button
-                  type="button"
-                  onClick={() => onRemoveReport(report)}
-                  aria-label={t('person.removeReport')}
-                  title={t('person.removeReport')}
-                  className="cursor-pointer rounded-full p-0.5 text-amber-800 hover:bg-amber-200 hover:text-red-700"
-                >
-                  <X className="h-3 w-3" aria-hidden />
-                </button>
-              )}
-            </span>
-          );
-        })}
+        <PersonReports personId={person.id} />
       </div>
       <div className="flex items-center gap-1 pb-1.5 pl-8 pr-2 pt-1 text-xs">
         <button

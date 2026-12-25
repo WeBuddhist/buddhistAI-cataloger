@@ -4,15 +4,18 @@ import {
   queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   keepPreviousData,
 } from '@tanstack/react-query';
-import { fetchAnnotatorTasks, fetchAnnotators, fetchAnswerHistory, fetchOverview, type Period } from './api/admin';
+import { fetchAdminTasks, fetchAnnotatorTasks, fetchAnnotators, fetchAnswerHistory, fetchOverview, type AdminTaskQuery, type Period } from './api/admin';
 import { decideDuplicate, fetchDuplicates, removeDuplicate, reportDuplicate } from './api/duplicates';
 import { fetchNames, fetchPersonImage, fetchPersonRecord, fetchTerms, isTerm, termFallback } from './api/personRecord';
 import { fetchPersonWorks } from './api/personWorks';
-import { searchPersons, suggestNames } from './api/persons';
+import { fetchPersonsByIds, lookupName, searchPersons, suggestNames } from './api/persons';
+import { fetchColophonLines } from './api/colophons';
+import { fetchTitlePersons } from './api/sameTitle';
 import { useActiveTimer } from '@/hooks/useActiveTimer';
 import { addActiveTime, claimTexts, fetchTask, fetchTasks, saveAnswer } from './api/tasks';
 import { fetchVersionDetails } from './api/versions';
@@ -26,6 +29,7 @@ const keys = {
   overview: [...root, 'admin', 'overview'] as const,
   annotators: (period: Period) => [...root, 'admin', 'annotators', period] as const,
   annotatorTasks: (userId: string) => [...root, 'admin', 'annotator-tasks', userId] as const,
+  allTasks: (query: AdminTaskQuery) => [...root, 'admin', 'all-tasks', query] as const,
   answerHistory: (id: string) => [...root, 'admin', 'answer-history', id] as const,
   admin: [...root, 'admin'] as const,
   task: (id: string) => [...root, 'task', id] as const,
@@ -37,6 +41,10 @@ const keys = {
   personImage: (wikidataId: string) => [...root, 'person-image', wikidataId] as const,
   persons: (name: string) => [...root, 'persons', name] as const,
   suggestions: (name: string) => [...root, 'suggestions', name] as const,
+  titlePersons: (title: string, versionIds: string[]) => [...root, 'title-persons', title, versionIds] as const,
+  personsByIds: (ids: string[]) => [...root, 'persons-by-ids', ids] as const,
+  colophons: (name: string) => [...root, 'colophons', name] as const,
+  lookup: (name: string) => [...root, 'lookup', name] as const,
 };
 
 /** My texts with their answers. */
@@ -113,6 +121,10 @@ export function useClaimTexts() {
   });
 }
 
+// Each search of BDRC's is already asked again when it fails (api/bdrc). Annotators would read an
+// error as "not in BDRC", so what is made of several searches is tried once more as a whole.
+const BDRC_RETRY = { retry: 1, retryDelay: 4000 } as const;
+
 /** BDRC persons with this name; nothing is asked while it is empty. */
 export const usePersonSearch = (name: string) =>
   useInfiniteQuery({
@@ -124,6 +136,52 @@ export const usePersonSearch = (name: string) =>
       return last.persons.length > 0 && loaded < last.total ? loaded : undefined;
     },
     enabled: name.length > 0,
+    ...BDRC_RETRY,
+  });
+
+const lookupOptions = (name: string, enabled: boolean) =>
+  queryOptions({
+    queryKey: keys.lookup(name),
+    queryFn: ({ signal }) => lookupName(name, signal),
+    enabled: enabled && name.length > 0,
+    staleTime: 30 * 60_000,
+    ...BDRC_RETRY,
+  });
+
+/** BDRC's persons for a name found in the text, looked up on their own; kept while the text is open. */
+export const useNameLookup = (name: string, enabled: boolean) => useQuery(lookupOptions(name, enabled));
+
+/** The same, for several names at once (one shared cache with useNameLookup). */
+export const useNameLookups = (names: string[], enabled: boolean) =>
+  useQueries({ queries: names.map((name) => lookupOptions(name, enabled)) });
+
+/** The persons BDRC gives as the author of this text elsewhere; kept while the text is open. */
+export const useTitlePersons = (title: string, versionIds: string[], enabled: boolean) =>
+  useQuery({
+    queryKey: keys.titlePersons(title, versionIds),
+    queryFn: ({ signal }) => fetchTitlePersons(title, versionIds, signal),
+    enabled,
+    staleTime: 30 * 60_000,
+    ...BDRC_RETRY,
+  });
+
+/** These BDRC persons, by their ids; kept while the text is open. */
+export const usePersonsByIds = (ids: string[]) =>
+  useQuery({
+    queryKey: keys.personsByIds(ids),
+    queryFn: ({ signal }) => fetchPersonsByIds(ids, signal),
+    enabled: ids.length > 0,
+    staleTime: 30 * 60_000,
+    ...BDRC_RETRY,
+  });
+
+/** Colophons elsewhere in BDRC that seem to say who has this Sanskrit name. */
+export const useColophonLines = (name: string) =>
+  useQuery({
+    queryKey: keys.colophons(name),
+    queryFn: ({ signal }) => fetchColophonLines(name, signal),
+    staleTime: 30 * 60_000,
+    ...BDRC_RETRY,
   });
 
 export const useNameSuggestions = (name: string, enabled: boolean) =>
@@ -131,6 +189,7 @@ export const useNameSuggestions = (name: string, enabled: boolean) =>
     queryKey: keys.suggestions(name),
     queryFn: ({ signal }) => suggestNames(name, signal),
     enabled,
+    ...BDRC_RETRY,
   });
 
 /** Every report of a person who has two BDRC ids. */
@@ -140,6 +199,10 @@ export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: fe
 /** Each person's work in the period; refreshed every minute while open. */
 export const useAnnotators = (period: Period) =>
   useQuery({ queryKey: keys.annotators(period), queryFn: () => fetchAnnotators(period), refetchInterval: 60_000, placeholderData: keepPreviousData });
+
+/** One page of every text of every batch; the last page stays shown while the next loads. */
+export const useAdminTasks = (query: AdminTaskQuery) =>
+  useQuery({ queryKey: keys.allTasks(query), queryFn: () => fetchAdminTasks(query), placeholderData: keepPreviousData });
 
 /** One person's texts; refreshed every minute while open. */
 export const useAnnotatorTasks = (userId: string) =>

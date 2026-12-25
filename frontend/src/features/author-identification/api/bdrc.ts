@@ -15,8 +15,38 @@ interface Hits<S> {
   hits: Hit<S>[];
 }
 
+// BDRC's search answers 500 now and then, for any name, and the same search a moment later is
+// fine. Each search is asked again on its own: a lookup makes several, and one that failed would
+// have them all asked again.
+const TRY_AGAIN_AFTER = [1000, 2000, 4000];
+
+const wait = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((resolve, reject) => {
+    const stop = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', stop, { once: true });
+  });
+
 /** One query per request: BDRC answers every query of a request with the first one's results. */
 export async function msearch<S>(query: object, signal?: AbortSignal): Promise<Hits<S>> {
+  for (const ms of TRY_AGAIN_AFTER) {
+    try {
+      return await searchOnce<S>(query, signal);
+    } catch {
+      signal?.throwIfAborted();
+      await wait(ms, signal);
+    }
+  }
+  return searchOnce<S>(query, signal);
+}
+
+async function searchOnce<S>(query: object, signal?: AbortSignal): Promise<Hits<S>> {
   const response = await fetch(SEARCH_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Basic ${SEARCH_AUTH}` },

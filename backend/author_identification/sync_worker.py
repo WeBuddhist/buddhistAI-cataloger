@@ -28,9 +28,9 @@ _worker_thread: Optional[threading.Thread] = None
 _stop_event = threading.Event()
 
 
-# Kept in data before roles had their own field, and the person's name, which is only for
-# showing the answer here: neither goes to BDRC.
-_NOT_SENT_DATA = ("role", "role_other", "person_name")
+# Kept in data before roles had their own field, the person's name, which is only for showing
+# the answer here, and the names skipped, which are for our admins: none goes to BDRC.
+_NOT_SENT_DATA = ("role", "role_other", "person_name", "skipped_names")
 _NOT_SENT_PERSON = ("person_name",)
 
 

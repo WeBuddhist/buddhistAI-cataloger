@@ -56,6 +56,7 @@ const AuthorIdentificationAdminAnnotatorsLazy = lazy(() => import('@/features/au
 const AuthorIdentificationAdminAnnotatorTasksLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminAnnotatorTasks })));
 const AuthorIdentificationAdminTextLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminText })));
 const AuthorIdentificationAdminUsersLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminUsers })));
+const AuthorIdentificationAdminTasksLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminTasks })));
 const AuthorIdentificationAdminDuplicatesLazy = lazy(() => import('@/features/author-identification').then((m) => ({ default: m.AdminDuplicates })));
 const OutlinerWorkspaceLazy = lazy(() => import('@/features/outliner').then((m) => ({ default: m.Workspace })));
 const OutlinerMyStatsLazy = lazy(() => import('@/features/outliner').then((m) => ({ default: m.MyStats })));
@@ -259,6 +260,13 @@ function App() {
             <ProtectedRoute>
               <AuthorIdentificationAdminLayoutLazy>
                 <AuthorIdentificationAdminAnnotatorTasksLazy />
+              </AuthorIdentificationAdminLayoutLazy>
+            </ProtectedRoute>
+          } />
+          <Route path="/author-identification-admin/tasks" element={
+            <ProtectedRoute>
+              <AuthorIdentificationAdminLayoutLazy>
+                <AuthorIdentificationAdminTasksLazy />
               </AuthorIdentificationAdminLayoutLazy>
             </ProtectedRoute>
           } />

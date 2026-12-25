@@ -1,17 +1,21 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, ChevronRight, Plus, ScrollText, Search, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowLeft, ArrowRight, Check, ChevronRight, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { CONFIDENCE, confidenceHint, PERSON_ROLES, roleLabel, skipHint, skipLabel, SKIP_REASONS, type PersonRole, type SkipReason } from '../guidelines';
-import { usePersonSearch, useSaveAnswer } from '../hooks';
-import type { AnswerPerson, AuthorAnswer, BdrcPerson, NameCandidate, SavedAnswer, TextVersion } from '../types';
-import { cleanName, FIELD, personLabel, sameName } from '../utils';
+import { NAME_SKIP, roleLabel, skipHint, skipLabel, SKIP_REASONS, type SkipReason } from '../guidelines';
+import { useNameLookups, usePersonsByIds, usePersonSearch, useSaveAnswer, useTitlePersons } from '../hooks';
+import type { AnswerPerson, AuthorAnswer, BdrcPerson, CollectionAuthor, NameCandidate, SavedAnswer, TextVersion } from '../types';
+import { combineClues } from '../clues';
+import { cleanName, FIELD, personLabel, telling } from '../utils';
+import { groupNames, samePerson } from '../groups';
+import { isSanskritName } from '../sanskrit';
+import NamesFound, { NameCheckDialog, type NameEntry, type NameGroup, type NameStatus, type Picking } from './NamesFound';
 import PersonSearch from './PersonSearch';
+import RoleAndSure, { type PersonChange } from './RoleAndSure';
+import SkippedNames from './SkippedNames';
 import { useT } from '../i18n';
-import { useToolScope } from '../tibetan';
 
 /**
  * Where the annotator is. Step 1 is the search in BDRC ('person'). Only from there, once
@@ -29,11 +33,24 @@ const LINK = 'cursor-pointer font-medium text-blue-600 underline-offset-2 hover:
 /** Who, in which role: the same person may not be twice in one role. */
 const keyOf = (p: AnswerPerson) => `${p.inBdrc ? p.personId : p.name}|${p.role}`;
 
+/** A line of the note about a name found starts with the name, so it can be found and taken back. */
+const notePrefix = (name: string) => `${cleanName(name)} — `;
+// The languages a name's line in the note may be in (any other falls back to English).
+const NOTE_LANGUAGES = ['en', 'bo'];
+const NOTE_WRITTEN_IN = 'bo';
+const noteLineOf = (note: string, name: string) => note.split('\n').find((l) => l.startsWith(notePrefix(name)));
+/** How the note names a person chosen: name and BDRC id as they came. */
+const inNote = (p: AnswerPerson) => (p.inBdrc ? `${p.name} (${p.personId})` : p.name);
+
+// Nobody added and every name answered: they looked, and could not tell who the author is.
+const SKIP_WHEN_NONE: SkipReason = 'author_not_found';
+
 export default function AuthorPanel({
   taskId,
   editionId,
   taskTitle,
   candidates,
+  collectionAuthors,
   versions,
   saved,
   kind,
@@ -57,6 +74,8 @@ export default function AuthorPanel({
   taskTitle: string;
   /** The names found in the text and its versions. */
   candidates: NameCandidate[];
+  /** Whom BDRC gives for the whole collection the text is in. */
+  collectionAuthors: CollectionAuthor[];
   versions: TextVersion[];
   saved: SavedAnswer | null;
   kind: PanelStep;
@@ -82,65 +101,204 @@ export default function AuthorPanel({
   const save = useSaveAnswer();
   // The persons of the text, each in a role; picked in the search or named in step 2.
   const [persons, setPersons] = useState<AnswerPerson[]>(saved?.kind === 'persons' ? saved.persons : []);
+  // Under which name found each was picked: that name is then answered for.
+  const [pickedFor, setPickedFor] = useState<Record<string, string>>({});
   const [name, setName] = useState('');
   const [reason, setReason] = useState<SkipReason | null>(saved?.kind === 'skipped' ? saved.reason : null);
   const [note, setNote] = useState(saved?.note ?? '');
   const [noteOpen, setNoteOpen] = useState(Boolean(saved?.note));
+  // The names found that are not added: they couldn't find who it is.
+  const [skippedNames, setSkippedNames] = useState<string[]>(() => (saved?.skippedNames ?? []).map((s) => s.name));
 
   const chooseKind = (next: PanelStep) => {
     onKindChange(next);
-    // What was searched is most likely the name; it can still be changed.
-    if (next === 'not_in_bdrc' && !name) setName(cleanName(query));
+    // What was searched, else the name found not answered for yet, is most likely the name; it can still be changed.
+    if (next === 'not_in_bdrc' && !name) setName(cleanName(query || (openGroups[0]?.key ?? '')));
   };
   const pickedIds = persons.flatMap((p) => (p.inBdrc ? [p.personId] : []));
   // Picking a person adds them, as main author at first; picking them again takes them back.
-  const pick = (b: BdrcPerson) =>
-    setPersons((current) =>
-      current.some((p) => p.inBdrc && p.personId === b.id)
-        ? current.filter((p) => !(p.inBdrc && p.personId === b.id))
-        : [...current, { inBdrc: true, personId: b.id, name: b.nameBo, role: 'author', confidence: null }],
+  const pick = (b: BdrcPerson, foundName?: string) => {
+    const isThem = (p: AnswerPerson) => p.inBdrc && p.personId === b.id;
+    if (persons.some(isThem)) {
+      takeBack(isThem);
+      return;
+    }
+    if (foundName) setPickedFor((current) => ({ ...current, [b.id]: foundName }));
+    setPersons((current) => [...current, { inBdrc: true, personId: b.id, name: b.nameBo, role: 'author', confidence: null }]);
+    // The names they answer for are no longer skipped.
+    clearNames(groups.flatMap((g, i) => (g.key === foundName || peopleOf[i].some((p) => p.id === b.id) ? [g.key] : [])));
+  };
+  /** Persons taken back, with the note lines that say a name is the same person as them. */
+  const takeBack = (isThem: (p: AnswerPerson, index: number) => boolean) => {
+    const left = persons.filter((p, i) => !isThem(p, i));
+    const gone = persons.filter((p, i) => isThem(p, i) && !left.some((l) => inNote(l) === inNote(p)));
+    setPersons(left);
+    setNote((current) =>
+      groups.reduce((text, g) => {
+        const line = noteLineOf(text, g.key);
+        const same = line != null && !saysUnsure(line, g.key);
+        return same && (left.length === 0 || gone.some((p) => line.includes(inNote(p)))) ? withoutLine(text, g.key) : text;
+      }, current),
     );
+  };
   const addNamed = () => {
     const clean = cleanName(name);
     if (!clean) return;
     setPersons((current) => [...current, { inBdrc: false, name: clean, role: 'author', confidence: null }]);
+    // Known after all: no longer skipped.
+    clearNames([foundAs(clean)]);
     setName('');
   };
   const changePerson = (index: number, change: PersonChange) =>
     setPersons((current) => current.map((p, i) => (i === index ? { ...p, ...change } : p)));
-  const removePerson = (index: number) => setPersons((current) => current.filter((_, i) => i !== index));
+  const removePerson = (index: number) => takeBack((_, i) => i === index);
   const closeNote = () => {
     setNote('');
     setNoteOpen(false);
   };
+
+  // The names found, one entry per person, each looked up in BDRC on its own (only while
+  // choosing persons), and whether the annotator has dealt with it: added the person, said
+  // whom it is the same as, or skipped it.
+  const choosing = kind === 'person';
+  const groups = useMemo<NameGroup[]>(
+    () =>
+      groupNames(candidates.map((c) => c.name)).map((names) => ({
+        key: names[0],
+        names,
+        candidates: names.flatMap((n) => candidates.filter((c) => c.name === n)),
+        words: telling(names),
+      })),
+    [candidates],
+  );
+  const lookups = useNameLookups(groups.map((g) => g.key), choosing);
+  // And whom BDRC gives as the author of the same text elsewhere, set against those names.
+  const versionIds = useMemo(() => versions.flatMap((v) => v.bdrcId ?? []), [versions]);
+  const fromTitle = useTitlePersons(taskTitle, versionIds, choosing);
+  const clues = combineClues(
+    groups.map((g) => g.key),
+    lookups.map((l) => l.data ?? (l.isError ? null : undefined)),
+    fromTitle.data,
+  );
+  // Not once BDRC has failed to answer: then the names go first.
+  const firstTry = (q: { isPending: boolean; failureCount: number }) => q.isPending && q.failureCount === 0;
+  const waiting = choosing && (firstTry(fromTitle) || (Boolean(fromTitle.data?.length) && lookups.some(firstTry)));
+  // The authors of the whole collection: under the name found that is theirs, else apart. Their
+  // names as BDRC lists them for the text, until their records are there.
+  const theirRecords = usePersonsByIds(useMemo(() => (choosing ? collectionAuthors.map((a) => a.id) : []), [choosing, collectionAuthors]));
+  const ofCollection = collectionAuthors.map((a) => {
+    const person: BdrcPerson = theirRecords.data?.find((r) => r.person.id === a.id)?.person ?? { id: a.id, nameBo: a.name, matchedName: null, dates: null };
+    return { person: { ...person, collections: a.collections }, group: groups.findIndex((g) => g.names.some((n) => samePerson(n, a.name))) };
+  });
+  const apartIds = ofCollection.filter((c) => c.group < 0).map((c) => c.person.id);
+  const peopleOf = groups.map((_, i) => [
+    ...(lookups[i]?.data?.persons ?? []),
+    ...clues.names[i].first,
+    ...clues.names[i].titleOnly,
+    ...ofCollection.filter((c) => c.group === i).map((c) => c.person),
+  ]);
+  /** A name's line in the note may skip it (as "can't tell which person" does); else it says whom it is the same as. */
+  const saysUnsure = (line: string, name: string) => {
+    const said = line.slice(notePrefix(name).length);
+    // Written in the language the screen was in then, and kept so: read in either.
+    return NOTE_LANGUAGES.some((lng) => said === t('names.noteUnsure', { lng }));
+  };
+  const entries = groups.map((group, i): NameEntry => {
+    const added = persons.filter((p) =>
+      p.inBdrc ? pickedFor[p.personId] === group.key || peopleOf[i].some((f) => f.id === p.personId) : group.names.some((n) => samePerson(n, p.name)),
+    );
+    const line = noteLineOf(note, group.key);
+    let status: NameStatus = { kind: 'open' };
+    if (added.length > 0) status = { kind: 'added' };
+    else if (skippedNames.includes(group.key) || (line && saysUnsure(line, group.key))) status = { kind: 'skipped' };
+    else if (line) status = { kind: 'noted', line };
+    return { group, status, added, people: clues.names[i], ofCollection: ofCollection.filter((c) => c.group === i).map((c) => c.person) };
+  });
+  const openGroups = entries.flatMap((e) => (e.status.kind === 'open' ? [e.group] : []));
+  // Every name answered and nobody added: skipping is what those answers say, so it is not asked again.
+  const skipsItself = choosing && persons.length === 0 && groups.length > 0 && openGroups.length === 0;
+  const skipReason = reason ?? SKIP_WHEN_NONE;
+
+  const withoutLine = (current: string, name: string) =>
+    current
+      .split('\n')
+      .filter((l) => !l.startsWith(notePrefix(name)))
+      .join('\n');
+  /** What was answered about these names, taken back: their lines in the note and their skips. */
+  const clearNames = (names: string[]) => {
+    setNote((current) => names.reduce((text, name) => withoutLine(text, name), current));
+    setSkippedNames((current) => current.filter((name) => !names.includes(name)));
+  };
+  const skipName = (name: string) => {
+    clearNames([name]);
+    setSkippedNames((current) => [...current, name]);
+  };
+  // A line written into the note replaces what was answered before for that name.
+  // Written in Tibetan whatever the screen's language, so BDRC gets these lines in one language
+  // (as annotators write their notes); lines from before are still read in either.
+  const writeLine = (name: string, said: string) => {
+    const line = `${notePrefix(name)}${said}`;
+    clearNames([name]);
+    setNote((current) => (current.trim() ? `${current.trimEnd()}\n${line}` : line));
+    setNoteOpen(true);
+  };
+  /** A name typed, as the name found it is (its note line starts with that), else as typed. */
+  const foundAs = (typed: string) => groups.find((g) => g.names.some((n) => samePerson(n, typed)))?.key ?? typed;
+  // A Sanskrit name whose person they can't tell: the text is skipped, and the note keeps the name.
+  const cantTell = () => {
+    writeLine(foundAs(cleanName(name)), t('names.noteUnsure', { lng: NOTE_WRITTEN_IN }));
+    setReason('author_not_found');
+    onKindChange('skipped');
+  };
+  const picking: Picking = {
+    pickedIds,
+    onPick: pick,
+    onSame: (name, person) => writeLine(name, t('names.noteSame', { person, lng: NOTE_WRITTEN_IN })),
+    onSkip: skipName,
+    onClear: (name) => clearNames([name]),
+    persons,
+    onChange: (person, change) => changePerson(persons.indexOf(person), change),
+    chosen: [...new Map(persons.map((p) => [inNote(p), { name: p.name, label: inNote(p) }])).values()],
+  };
+
+  // Before saving, those names not answered for when Submit was pressed are asked about in a
+  // box (kept in it while being answered); a note in their own words will do as well.
+  const [checking, setChecking] = useState<string[] | null>(null);
 
   const keys = persons.map(keyOf);
   const twice = new Set(keys).size !== keys.length;
   const roleMissing = persons.some((p) => p.role === 'other' && !p.roleOther?.trim());
   const sureMissing = persons.some((p) => p.confidence == null);
   const draft = (): AuthorAnswer | null => {
-    const noted = { note: note.trim() };
+    const skips = entries.flatMap(({ group, status }) => (status.kind === 'skipped' && skippedNames.includes(group.key) ? [{ name: group.key, reason: NAME_SKIP }] : []));
+    const noted = { note: note.trim(), skippedNames: skips };
     if (kind === 'other') return null;
     if (kind === 'skipped') return reason ? { kind, reason, ...noted } : null;
+    if (skipsItself) return { kind: 'skipped', reason: skipReason, ...noted };
     if (persons.length === 0 || sureMissing || roleMissing || twice) return null;
     const cleaned = persons.map((p) => (p.role === 'other' ? { ...p, roleOther: p.roleOther?.trim() } : { ...p, roleOther: undefined }));
     return { kind: 'persons', persons: cleaned, ...noted };
   };
   const answer = draft();
-  // Step 2 only once they have looked: after a search, or when there is no name to search.
-  const canLeaveSearch = searched !== '' || candidates.length === 0;
-  // The same search as the results below (shared cache): nobody found, or how many.
+  // Anyone to choose from: in their own search (the same as its results, shared cache), else under the names found.
   const results = usePersonSearch(searched);
-  const total = results.data?.pages[0]?.total ?? 0;
-  const nobody = results.isSuccess && total === 0;
+  const fromClues = clues.apart.length + clues.names.reduce((n, p) => n + p.first.length + p.titleOnly.length, 0);
+  const total = searched ? (results.data?.pages[0]?.total ?? 0) : lookups.reduce((n, l) => n + (l.data?.total ?? 0), fromClues + ofCollection.length);
+  const nobody = total === 0 && (searched ? results.isSuccess : !waiting && lookups.length > 0 && lookups.every((l) => l.isSuccess));
   const answering = kind === 'person' || kind === 'not_in_bdrc';
   // What is still missing, said on the button's hover.
   let missing = '';
   if (kind === 'skipped' && !reason) missing = t('panel.missingReason');
-  else if (answering && persons.length === 0) missing = t(kind === 'not_in_bdrc' ? 'panel.missingAdd' : 'panel.missingPerson');
+  else if (answering && persons.length === 0 && !skipsItself) missing = t(kind === 'not_in_bdrc' ? 'panel.missingAdd' : 'panel.missingPerson');
   else if (answering && roleMissing) missing = t('panel.missingRoleOther');
   else if (answering && twice) missing = t('panel.samePersonTwice');
   else if (answering && sureMissing) missing = t(persons.length > 1 ? 'panel.missingConfidenceEach' : 'panel.missingConfidence');
+
+  // Any name not yet answered for is asked about first.
+  const trySubmit = () => {
+    if (choosing && openGroups.length > 0) setChecking(openGroups.map((g) => g.key));
+    else void submit();
+  };
 
   const submit = async () => {
     if (!answer) return;
@@ -182,6 +340,11 @@ export default function AuthorPanel({
                 ))}
               </ul>
             )}
+            {saved.skippedNames.length > 0 && (
+              <div className="mt-3">
+                <SkippedNames names={saved.skippedNames} />
+              </div>
+            )}
             {saved.note && (
               <p className="mt-2 whitespace-pre-wrap break-words text-sm text-gray-600">
                 <span className="font-medium text-gray-700">{t('panel.noteLabel')}</span> {saved.note}
@@ -207,10 +370,17 @@ export default function AuthorPanel({
     <section aria-label={t('panel.author')} className="flex h-full min-h-0 flex-col bg-white">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-3">
         <NamesFound
-          candidates={candidates}
+          entries={entries}
           versions={versions}
-          searched={kind === 'person' ? searched : ''}
-          onSearch={onSearch}
+          text={{ id: taskId, title: taskTitle }}
+          apart={clues.apart}
+          collection={{
+            persons: ofCollection.filter((c) => c.group < 0).map((c) => c.person),
+            authors: collectionAuthors.filter((a) => apartIds.includes(a.id)),
+          }}
+          waiting={waiting}
+          // Persons are picked here only in the search step, as in the search below.
+          picking={choosing ? picking : undefined}
           onShowEvidence={onShowEvidence}
           onShowVersion={onShowVersion}
           onShowVersions={onShowVersions}
@@ -218,7 +388,7 @@ export default function AuthorPanel({
 
         {kind === 'person' ? (
           <div>
-            <h2 className="mb-2 text-sm font-semibold text-gray-900">{t('panel.findInBdrc')}</h2>
+            <h2 className="mb-2 text-sm font-semibold text-gray-900">{t(groups.length > 0 || collectionAuthors.length > 0 ? 'panel.findSomeoneElse' : 'panel.findInBdrc')}</h2>
             <PersonSearch
               text={{ id: taskId, title: taskTitle }}
               query={query}
@@ -227,7 +397,7 @@ export default function AuthorPanel({
               onSearch={onSearch}
               onShowVersions={onShowVersions}
               selectedIds={pickedIds}
-              onSelect={pick}
+              onSelect={(p) => pick(p)}
             />
             {/* Nobody found: step 2 is the next thing to do, right here. */}
             {nobody && (
@@ -244,6 +414,8 @@ export default function AuthorPanel({
             name={name}
             onNameChange={setName}
             onAdd={addNamed}
+            // Not once someone is chosen: skipping would lose them.
+            onCantTell={persons.length === 0 ? cantTell : undefined}
             reason={reason}
             onReasonChange={setReason}
           />
@@ -252,7 +424,8 @@ export default function AuthorPanel({
 
       {/* The way to step 2: kept in sight under the results, however many there are, and set
           apart from them. Not once someone is chosen: the list below has its own way. */}
-      {kind === 'person' && canLeaveSearch && persons.length === 0 && !nobody && (
+      {skipsItself && <SkipsItself reason={skipReason} onReasonChange={setReason} onNotInBdrc={() => chooseKind('not_in_bdrc')} />}
+      {kind === 'person' && persons.length === 0 && !nobody && !skipsItself && (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-gray-200 bg-gray-50 px-4 py-2.5">
           <div className="min-w-0">
             <p className="text-sm font-medium text-gray-800">{t(total > 0 ? 'panel.noneOfThese' : 'panel.cantFind')}</p>
@@ -315,18 +488,82 @@ export default function AuthorPanel({
               className="h-10 flex-1 cursor-pointer bg-green-600 text-white hover:bg-green-700"
               disabled={!answer || save.isPending}
               title={missing || undefined}
-              onClick={submit}
+              onClick={trySubmit}
             >
               {save.isPending ? t('panel.saving') : t(kind === 'skipped' ? 'panel.skipText' : 'panel.submit')}
             </Button>
           </div>
         </div>
       )}
+
+      <NameCheckDialog
+        open={checking != null}
+        onClose={() => setChecking(null)}
+        entries={entries.filter((e) => checking?.includes(e.group.key))}
+        versions={versions}
+        picking={picking}
+        note={note}
+        noteWritten={note.split('\n').some((l) => l.trim() !== '' && !groups.some((g) => l.startsWith(notePrefix(g.key))))}
+        onNoteChange={(text) => {
+          setNote(text);
+          setNoteOpen(true);
+        }}
+        missing={missing}
+        saving={save.isPending}
+        onSave={() => {
+          setChecking(null);
+          void submit();
+        }}
+      />
     </section>
   );
 }
 
-type PersonChange = Partial<Pick<AnswerPerson, 'role' | 'roleOther' | 'confidence'>>;
+/** Nobody added and every name answered: the text is skipped, with a reason that can be changed. */
+function SkipsItself({
+  reason,
+  onReasonChange,
+  onNotInBdrc,
+}: Readonly<{ reason: SkipReason; onReasonChange: (reason: SkipReason) => void; onNotInBdrc: () => void }>) {
+  const t = useT();
+  const [changing, setChanging] = useState(false);
+  return (
+    <div className="border-t border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-gray-800">
+      <div className="flex items-center justify-between gap-3">
+        <p className="min-w-0" role="status">
+          {t('panel.skipsItself')} <span className="block font-semibold text-gray-900">{skipLabel(reason)}</span>
+        </p>
+        <Button variant="outline" size="sm" aria-expanded={changing} className="shrink-0 cursor-pointer bg-white" onClick={() => setChanging(!changing)}>
+          {t(changing ? 'common.close' : 'panel.changeReason')}
+        </Button>
+      </div>
+      {changing && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {SKIP_REASONS.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              aria-pressed={reason === r.id}
+              onClick={() => {
+                onReasonChange(r.id);
+                setChanging(false);
+              }}
+              className={`cursor-pointer rounded-md border px-2.5 py-1 text-left text-[13px] ${
+                reason === r.id ? 'border-green-300 bg-green-50 font-medium text-green-800' : 'border-gray-300 bg-white text-gray-700 hover:border-blue-500'
+              }`}
+            >
+              {reason === r.id && <Check className="mr-1 inline h-3.5 w-3.5" aria-hidden />}
+              {skipLabel(r.id)}
+            </button>
+          ))}
+          <button type="button" onClick={onNotInBdrc} className={`px-1 text-[13px] ${LINK}`}>
+            {t('panel.switchToNotInBdrc')}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /**
  * The persons chosen for the text, each with their role and how sure the annotator is of them:
@@ -351,7 +588,7 @@ function ChosenPersons({
   const t = useT();
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between gap-2">
+      <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <h3 className="text-sm font-semibold text-gray-900">{t('panel.personsTitle', { count: persons.length })}</h3>
         {onAddNotInBdrc && (
           <button type="button" onClick={onAddNotInBdrc} className={`inline-flex items-center gap-1 text-xs ${LINK}`}>
@@ -359,7 +596,8 @@ function ChosenPersons({
           </button>
         )}
       </div>
-      <ul className="max-h-72 space-y-2 overflow-y-auto">
+      {/* Beside the text, shorter on a low screen: Submit stays in sight, with the note open too. */}
+      <ul className="max-h-72 space-y-2 overflow-y-auto lg:max-h-[clamp(9rem,calc(100dvh-32rem),18rem)]">
         {persons.map((p, i) => (
           <li key={`${keyOf(p)}-${i}`} className="rounded-lg border border-gray-200 bg-gray-50/60 px-3 py-2">
             <div className="flex items-start gap-2">
@@ -374,16 +612,7 @@ function ChosenPersons({
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <div className="mt-1 grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
-              <RolePicker
-                id={`role-${i}`}
-                value={p.role}
-                onChange={(role) => onChange(i, { role })}
-                other={p.roleOther ?? ''}
-                onOtherChange={(roleOther) => onChange(i, { roleOther })}
-              />
-              <ConfidencePicker id={`sure-${i}`} value={p.confidence} onChange={(confidence) => onChange(i, { confidence })} />
-            </div>
+            <RoleAndSure person={p} onChange={(change) => onChange(i, change)} />
           </li>
         ))}
       </ul>
@@ -403,6 +632,7 @@ function OtherStep({
   name,
   onNameChange,
   onAdd,
+  onCantTell,
   reason,
   onReasonChange,
 }: Readonly<{
@@ -412,6 +642,8 @@ function OtherStep({
   onNameChange: (name: string) => void;
   /** Add the name written to the persons of the text. */
   onAdd: () => void;
+  /** Skip the text instead of adding a Sanskrit name whose person they can't tell. */
+  onCantTell?: () => void;
   reason: SkipReason | null;
   onReasonChange: (reason: SkipReason) => void;
 }>) {
@@ -460,6 +692,17 @@ function OtherStep({
                       </Button>
                     </div>
                   </form>
+                  {/* Their Tibetan name may well be in BDRC: a new person would be the same one twice. */}
+                  {isSanskritName(name) && (
+                    <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-gray-800">
+                      <p>{t('panel.sanskritName')}</p>
+                      {onCantTell && (
+                        <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 cursor-pointer whitespace-normal bg-white text-left" onClick={onCantTell}>
+                          {t('panel.cantTell')}
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <fieldset className="space-y-2">
@@ -524,215 +767,5 @@ function OtherChoices({ onChoose }: Readonly<{ onChoose: (kind: PanelStep) => vo
         </button>
       ))}
     </div>
-  );
-}
-
-const SEGMENT = 'cursor-pointer border-l border-gray-300 text-xs font-semibold transition-colors first:border-l-0';
-const segment = (on: boolean) => `${SEGMENT} ${on ? 'bg-blue-600 text-white' : 'bg-white text-gray-700 hover:bg-blue-50 hover:text-blue-700'}`;
-
-/**
- * The role the person had in the text, from a dropdown (main author at first), each role
- * with what it means. "Other" asks which role, in a box of its own. Cells of the panel's
- * two-column grid.
- */
-function RolePicker({
-  id,
-  value,
-  onChange,
-  other,
-  onOtherChange,
-}: Readonly<{ id: string; value: PersonRole; onChange: (role: PersonRole) => void; other: string; onOtherChange: (other: string) => void }>) {
-  const t = useT();
-  const scope = useToolScope();
-  return (
-    <>
-      <span id={`${id}-label`} className="text-sm font-medium text-gray-700">
-        {t('panel.role')}
-      </span>
-      {/* A dropdown: seven roles are too many to show at once. Each with what it means. */}
-      <Select value={value} onValueChange={(r) => onChange(r as PersonRole)}>
-        <SelectTrigger aria-labelledby={`${id}-label`} size="sm" className={`h-8 w-full bg-white text-sm ${FIELD}`}>
-          <SelectValue>{roleLabel(value)}</SelectValue>
-        </SelectTrigger>
-        <SelectContent className={`${scope} bg-white`}>
-          {/* A role no longer offered (commentator) stays listed for an answer that has it. */}
-          {(PERSON_ROLES.includes(value) ? PERSON_ROLES : [...PERSON_ROLES, value]).map((r) => (
-            <SelectItem key={r} value={r} className="cursor-pointer py-1.5">
-              <span className="flex flex-col items-start">
-                <span className="text-sm text-gray-900">{roleLabel(r)}</span>
-                <span className="text-xs text-gray-500">{t(`roleHint.${r}`)}</span>
-              </span>
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {/* A row of the form like the others: its label in the label column, the box full width. */}
-      {value === 'other' && (
-        <>
-          <label htmlFor={`${id}-other`} className="text-sm font-medium text-gray-700">
-            {t('panel.whichRole')}
-          </label>
-          <Input
-            id={`${id}-other`}
-            value={other}
-            onChange={(e) => onOtherChange(e.target.value)}
-            placeholder={t('panel.whichRolePlaceholder')}
-            autoFocus
-            className={`h-8 w-full ${FIELD}`}
-          />
-        </>
-      )}
-    </>
-  );
-}
-
-/** How sure the annotator is, 1 to 5 (BDRC's scale); required with an author. Cells of the panel's grid. */
-function ConfidencePicker({ id, value, onChange }: Readonly<{ id: string; value: number | null; onChange: (value: number) => void }>) {
-  const t = useT();
-  const hint = value == null ? '' : confidenceHint(value);
-  return (
-    <>
-      <span id={`${id}-label`} className="text-sm font-medium text-gray-700">
-        {t('panel.howSure')}
-      </span>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <div role="radiogroup" aria-labelledby={`${id}-label`} className="inline-flex overflow-hidden rounded-md border border-gray-300">
-          {CONFIDENCE.map((level) => (
-            <button
-              key={level}
-              type="button"
-              role="radio"
-              aria-checked={value === level}
-              title={confidenceHint(level) || undefined}
-              onClick={() => onChange(level)}
-              className={`h-7 w-8 tabular-nums ${segment(value === level)}`}
-            >
-              {level}
-            </button>
-          ))}
-        </div>
-        <span className="min-w-0 text-xs text-gray-500">{value == null ? t('panel.scaleHint') : hint || t('panel.levelOf', { n: value })}</span>
-      </div>
-    </>
-  );
-}
-
-/** The author names found in the text and its versions (BDRC's editions API), with where. */
-function NamesFound({
-  candidates,
-  versions,
-  searched,
-  onSearch,
-  onShowEvidence,
-  onShowVersion,
-  onShowVersions,
-}: Readonly<{
-  candidates: NameCandidate[];
-  versions: TextVersion[];
-  searched: string;
-  onSearch: (name: string) => void;
-  onShowEvidence: (evidence: string) => void;
-  onShowVersion: (versionId: string) => void;
-  onShowVersions: () => void;
-}>) {
-  const t = useT();
-  return (
-    <div className="rounded-lg border border-gray-200 bg-white shadow-xs">
-      <div className="flex items-center gap-2 border-b border-gray-100 px-3 py-2">
-        <ScrollText className="h-4 w-4 text-gray-500" aria-hidden />
-        <h2 className="text-sm font-semibold text-gray-900">{t('names.title')}</h2>
-        {candidates.length > 1 && (
-          <span className="ml-auto rounded-full bg-amber-100 px-2 text-xs font-medium leading-5 text-amber-900">{t('names.different', { count: candidates.length })}</span>
-        )}
-      </div>
-      {candidates.length > 0 ? (
-        <>
-          <ul className="divide-y divide-gray-100 px-3">
-            {candidates.map((c) => (
-              <Candidate
-                key={c.name}
-                candidate={c}
-                versions={versions}
-                searched={searched === c.name}
-                onSearch={() => onSearch(c.name)}
-                onShowEvidence={onShowEvidence}
-                onShowVersion={onShowVersion}
-              />
-            ))}
-          </ul>
-          <p className="border-t border-gray-100 px-3 py-1.5 text-xs text-gray-500">{t('names.caution')}</p>
-        </>
-      ) : (
-        <p className="px-3 py-2.5 text-sm text-gray-600">
-          {t('names.none')}{' '}
-          <button type="button" onClick={onShowVersions} className={LINK}>
-            {t('names.checkVersions')}
-          </button>
-          .
-        </p>
-      )}
-    </div>
-  );
-}
-
-const CHIP = 'cursor-pointer rounded-md border px-2 text-xs font-medium leading-6 transition-colors';
-const IN_TEXT = `${CHIP} border-emerald-200 bg-emerald-50 text-emerald-800 hover:border-emerald-400`;
-const IN_VERSION = `${CHIP} border-gray-300 bg-white text-gray-700 hover:border-blue-400 hover:text-blue-700`;
-
-function Candidate({
-  candidate,
-  versions,
-  searched,
-  onSearch,
-  onShowEvidence,
-  onShowVersion,
-}: Readonly<{
-  candidate: NameCandidate;
-  versions: TextVersion[];
-  /** The results below are for it. */
-  searched: boolean;
-  onSearch: () => void;
-  onShowEvidence: (evidence: string) => void;
-  onShowVersion: (versionId: string) => void;
-}>) {
-  const t = useT();
-  const { name, found } = candidate;
-  // A quote around the name; not the name itself again.
-  const evidence = found.find((f) => f.evidence && !sameName(f.evidence, name))?.evidence;
-  const inText = found.find((f) => f.versionId == null);
-  const inVersions = found.flatMap((f) => {
-    const index = f.versionId == null ? -1 : versions.findIndex((v) => v.id === f.versionId);
-    return index < 0 ? [] : [{ id: versions[index].id, number: index + 1 }];
-  });
-  return (
-    <li className="py-2">
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 break-words font-monlam text-lg leading-loose text-gray-900">{name}</span>
-        {!searched && (
-          <Button variant="outline" size="sm" className="mt-1 h-7 shrink-0 cursor-pointer bg-white text-xs" aria-label={t('names.searchName', { name })} onClick={onSearch}>
-            <Search /> {t('names.search')}
-          </Button>
-        )}
-      </div>
-      {evidence && (
-        <p className="break-words text-sm">
-          <mark className="rounded bg-amber-200 px-0.5 font-monlam leading-loose text-gray-900">{evidence}</mark>
-        </p>
-      )}
-      <div className="mt-1 flex flex-wrap items-center gap-1.5">
-        {inText && (
-          <button type="button" className={IN_TEXT} title={t('names.showInText')} onClick={() => onShowEvidence(inText.evidence ?? '')}>
-            {t('names.inText')}
-          </button>
-        )}
-        {inVersions.length > 0 && <span className="text-xs text-gray-500">{t(inText ? 'names.andWrittenIn' : 'names.writtenIn')}</span>}
-        {inVersions.map((v) => (
-          <button key={v.id} type="button" className={IN_VERSION} title={t('names.openVersion')} onClick={() => onShowVersion(v.id)}>
-            {t('names.version', { n: v.number })}
-          </button>
-        ))}
-        {!inText && inVersions.length > 0 && <span className="text-xs text-gray-500">{t('names.notInText')}</span>}
-      </div>
-    </li>
   );
 }
