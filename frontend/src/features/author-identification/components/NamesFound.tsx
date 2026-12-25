@@ -159,7 +159,8 @@ function NameBox({
   return (
     <section aria-label={t('names.nameOf', { n, count })} className="rounded-xl border border-gray-300 bg-white">
       {several ? (
-        <div className="sticky top-0 z-10 flex gap-2.5 rounded-t-[11px] border-b border-gray-300 bg-slate-100 px-3 pt-1.5 pb-2.5">
+        // At the very top of what scrolls, over its padding (py-3): nothing shows above it.
+        <div className="sticky -top-3 z-10 flex gap-2.5 rounded-t-[11px] border-b border-gray-300 bg-slate-100 px-3 pt-1.5 pb-2.5">
           <span
             className={`mt-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[13px] font-semibold text-white ${picking && answered ? 'bg-green-600' : 'bg-gray-700'}`}
           >
@@ -382,9 +383,9 @@ function BdrcMatches({
 
   // Other forms to search by hand: a Sanskrit name in Tibetan, any other name shorter (or as also written).
   const inTibetan = tibetanForms(name);
-  const others = [...group.names.map(withoutTitles), ...shorterForms(name)];
-  const forms = (inTibetan.length > 0 || isSanskritName(name) ? inTibetan : others)
-    .filter((form, i, list) => list.findIndex((f) => sameName(f, form)) === i && !used.some((u) => sameName(u, form) || sameName(withoutTitles(u), form)))
+  const others = isSanskritName(name) ? [] : [...group.names.map(withoutTitles), ...shorterForms(name)];
+  const forms = (inTibetan.length > 0 ? inTibetan : [...others, ...(lookup.data?.alsoFound ?? [])])
+    .filter((form, i, list) => list.findIndex((f) => sameName(f, form)) === i && ![name, ...used].some((u) => sameName(u, form) || sameName(withoutTitles(u), form)))
     .slice(0, FORMS_SHOWN);
   const otherForms = forms.length > 0 && (
     <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs text-gray-600">

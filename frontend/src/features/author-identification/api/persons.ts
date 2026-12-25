@@ -163,7 +163,8 @@ export async function lookupName(name: string, signal?: AbortSignal): Promise<Na
   }
   const bySound = await searchSound(own ?? asFound);
   if (bySound.total > 0) return { query: own ?? asFound, ...bySound };
-  const [shorter] = await suggestNames(core, signal);
-  if (shorter) return { query: shorter.name, ...(await searchSpelling(shorter.name, 0, signal)) };
+  // With a shad inside, as found: without it, a form would go across from one name into the next.
+  const [shorter, ...others] = await suggestNames(asFound.includes('།') ? asFound : core, signal);
+  if (shorter) return { query: shorter.name, ...(await searchSpelling(shorter.name, 0, signal)), alsoFound: others.map((o) => o.name) };
   return { query: core, total: 0, persons: [] };
 }

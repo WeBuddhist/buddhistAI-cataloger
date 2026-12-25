@@ -70,8 +70,11 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-/** Each name found, once per version it is in; the item's names when BDRC gives no versions. */
-function namesOf(persons: ApiPerson[] = [], fallback: string[] = []): ExtractedName[] {
+/** The names BDRC lists for a text that are not among those it places in a version. */
+const unplaced = (listed: string[], found: ExtractedName[]) => listed.filter((name) => !found.some((f) => sameName(f.name, name)));
+
+/** Each name found, once per version it is in; then those only listed for the text. */
+function namesOf(persons: ApiPerson[] = [], listed: string[] = []): ExtractedName[] {
   const names: ExtractedName[] = [];
   for (const p of persons) {
     let found = p.evidence?.names ?? [];
@@ -81,8 +84,7 @@ function namesOf(persons: ApiPerson[] = [], fallback: string[] = []): ExtractedN
       for (const w of witnesses) names.push({ name, confidence: null, versionId: w, evidence: null });
     }
   }
-  if (names.length > 0) return names;
-  return fallback.map((name) => ({ name, confidence: null, versionId: null, evidence: null }));
+  return [...names, ...unplaced(listed, names).map((name) => ({ name, confidence: null, versionId: null, evidence: null }))];
 }
 
 /** The authors of the collections the versions are in, but not of the text's own record; those with fewest others first. */
@@ -199,9 +201,9 @@ export async function fetchTask(id: string, known?: Pick<TaskSummary, 'editionId
   const collectionAuthors = collectionAuthorsOf(edition.versions ?? []);
   const found = namesOf(edition.persons);
   const listed = item.author_names ?? [];
-  const names = found.length > 0 ? found : placeNames(listed, versions, content, collectionAuthors);
+  const names = [...found, ...placeNames(unplaced(listed, found), versions, content, collectionAuthors)];
   // A name that is also in the text itself can be shown there, as it is written there.
-  const inText = [...new Set((found.length > 0 ? found.map((n) => n.name) : listed).map(cleanName))].flatMap((name): ExtractedName[] => {
+  const inText = [...new Set([...found.map((n) => n.name), ...listed].map(cleanName))].flatMap((name): ExtractedName[] => {
     const written = findName(content, name);
     return written ? [{ name, confidence: null, versionId: null, evidence: written }] : [];
   });

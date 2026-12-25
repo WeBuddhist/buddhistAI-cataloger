@@ -138,6 +138,8 @@ export interface NameLookup extends PersonPage {
   query: string;
   /** All forms searched together, when more than that one. */
   searched?: string[];
+  /** Other shorter forms of the name that find someone too, when only a shorter form did. */
+  alsoFound?: string[];
 }
 
 /** A shorter form of a name that does find someone. */

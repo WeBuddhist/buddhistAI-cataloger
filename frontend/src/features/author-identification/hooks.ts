@@ -121,10 +121,9 @@ export function useClaimTexts() {
   });
 }
 
-// BDRC's search sometimes answers 500 for a moment (often when several searches go at once);
-// asked again a little later it answers. Annotators would read an error as "not in BDRC", so
-// every search of BDRC's persons tries again on its own, 2, 4 and 8 seconds later.
-const BDRC_RETRY = { retry: 3, retryDelay: (attempt: number) => 1000 * 2 ** attempt } as const;
+// Each search of BDRC's is already asked again when it fails (api/bdrc). Annotators would read an
+// error as "not in BDRC", so what is made of several searches is tried once more as a whole.
+const BDRC_RETRY = { retry: 1, retryDelay: 4000 } as const;
 
 /** BDRC persons with this name; nothing is asked while it is empty. */
 export const usePersonSearch = (name: string) =>

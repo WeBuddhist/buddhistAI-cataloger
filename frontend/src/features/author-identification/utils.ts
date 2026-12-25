@@ -54,18 +54,31 @@ const MAX_PART_SYLLABLES = 8;
 /**
  * Shorter forms of a name, longest first: its ending (a title in front dropped) and its
  * beginning (an added ending dropped). BDRC only matches the whole phrase, so a name with a
- * title in front can find nobody.
+ * title in front can find nobody. None goes across a shad: what is before it is a role or
+ * another name ("ཕྱོགས་སྒྲིག་པ། བློ་བཟང་ལྷུན་གྲུབ་རྡོ་རྗེ").
  */
 export function nameParts(name: string): string[] {
   const tibetan = hasTibetan(name);
-  const syllables = name.split(tibetan ? /[་།\s]+/ : /\s+/).filter(Boolean);
+  const pieces = name
+    .split(/[།༎༔]+/)
+    .map((piece) => piece.split(tibetan ? /[་\s]+/ : /\s+/).filter(Boolean))
+    .filter((syllables) => syllables.length > 0);
   const joiner = tibetan ? '་' : ' ';
   const parts = new Set<string>();
-  for (let n = Math.min(syllables.length - 1, MAX_PART_SYLLABLES); n >= 2; n -= 1) {
-    parts.add(syllables.slice(-n).join(joiner));
-    parts.add(syllables.slice(0, n).join(joiner));
+  // The name itself was searched already; one piece of several was not.
+  if (pieces.length > 1) {
+    pieces.sort((a, b) => b.length - a.length);
+    for (const syllables of pieces) if (syllables.length >= 2) parts.add(syllables.join(joiner));
   }
-  return [...parts].slice(0, MAX_PARTS);
+  const longest = Math.max(0, ...pieces.map((syllables) => syllables.length));
+  for (let n = Math.min(longest - 1, MAX_PART_SYLLABLES); n >= 2; n -= 1) {
+    for (const syllables of pieces) {
+      if (syllables.length <= n) continue;
+      parts.add(syllables.slice(-n).join(joiner));
+      parts.add(syllables.slice(0, n).join(joiner));
+    }
+  }
+  return [...parts].slice(0, pieces.length > 1 ? 2 * MAX_PARTS : MAX_PARTS);
 }
 
 // Titles written before a name ("the Buddhist monk …"), as syllables. BDRC has the name
